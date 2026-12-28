@@ -8,21 +8,21 @@ from src.infrastructure.database.repositories.seminar_repository import SeminarR
 
 def test_document_versions_and_sources(session):
     seminars = SeminarRepository(session)
-    documents = DocumentRepository(session)
+    document_repository = DocumentRepository(session)
     seminar = seminars.create("Software Engineering for AI-Systems", "WS 2026/27")
     other = seminars.create("Datenbanken", "WS 2026/27")
-    document = documents.create(seminar.id, "RAG")
-    documents.create(other.id, "SQLite")
-    assert documents.get_by_seminar(seminar.id) == [document]
+    document = document_repository.create(seminar.id, "RAG")
+    document_repository.create(other.id, "SQLite")
+    assert document_repository.get_by_seminar(seminar.id) == [document]
 
-    first = documents.create_version(
+    first = document_repository.create_version(
         document.id,
         original_filename="rag.pdf",
         storage_key="v1.pdf",
         file_size=20,
         file_hash="a" * 64,
     )
-    second = documents.create_version(
+    second = document_repository.create_version(
         document.id,
         original_filename="rag.pdf",
         storage_key="v2.pdf",
@@ -34,14 +34,14 @@ def test_document_versions_and_sources(session):
 
     boxes = [[10, 20, 80, 35]]
     anchor = SourceAnchor(document_version_id=second.id, page_number=2, bounding_boxes=boxes)
-    documents.create_source_anchors([anchor])
-    documents.update_version_status(second.id, "ready", page_count=3)
+    document_repository.create_source_anchors([anchor])
+    document_repository.update_version_status(second.id, "ready", page_count=3)
     session.commit()
 
-    assert documents.get_latest_version(document.id) == second
-    assert documents.get_version(second.id).status == "ready"
-    assert documents.get_source_anchors(first.id) == []
-    assert documents.get_source_anchors(second.id)[0].bounding_boxes == boxes
+    assert document_repository.get_latest_version(document.id) == second
+    assert document_repository.get_version(second.id).status == "ready"
+    assert document_repository.get_source_anchors(first.id) == []
+    assert document_repository.get_source_anchors(second.id)[0].bounding_boxes == boxes
 
     with pytest.raises(IntegrityError):
         second.version_number = first.version_number
