@@ -29,9 +29,11 @@ class DocumentRepository:
         storage_key: str,
         file_size: int,
         file_hash: str,
+        version_id: str | None = None,
     ) -> DocumentVersion:
         latest = self.get_latest_version(document_id)
         version = DocumentVersion(
+            id=version_id,
             document_id=document_id,
             version_number=latest.version_number + 1 if latest else 1,
             original_filename=original_filename,
