@@ -9,7 +9,7 @@ class SourceAnchor(Base):
 
     id: Mapped[str] = mapped_column(primary_key=True, default=new_id)
     document_version_id: Mapped[str] = mapped_column(
-        ForeignKey("document_versions.id"), index=True
+        ForeignKey("document_versions.id", ondelete="CASCADE"), index=True
     )
     page_number: Mapped[int]
     paragraph_number: Mapped[int | None]

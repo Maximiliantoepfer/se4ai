@@ -1,5 +1,5 @@
 from hashlib import sha256
-from pathlib import PureWindowsPath
+from pathlib import Path, PureWindowsPath
 from typing import BinaryIO
 
 from sqlalchemy.orm import sessionmaker
@@ -26,6 +26,10 @@ class SeminarNotFound(RandnotizError):
     pass
 
 
+class DocumentNotFound(RandnotizError):
+    pass
+
+
 class DocumentComponent:
     def __init__(self, session_factory: sessionmaker, object_store: ObjectStore):
         self.session_factory = session_factory
@@ -38,6 +42,28 @@ class DocumentComponent:
 
             documents = DocumentRepository(session).get_by_seminar(seminar_id)
             return [DocumentResponse.model_validate(document) for document in documents]
+
+    def download(self, document_id: str) -> tuple[Path, str]:
+        with self.session_factory() as session:
+            version = DocumentRepository(session).get_latest_version(document_id)
+            if version is None:
+                raise DocumentNotFound
+
+            path = self.object_store.get_path(version.storage_key)
+            if not path.is_file():
+                raise DocumentNotFound
+            return path, version.original_filename
+
+    def delete(self, document_id: str) -> None:
+        with self.session_factory() as session:
+            document_repository = DocumentRepository(session)
+            document = document_repository.get_by_id(document_id)
+            if document is None:
+                raise DocumentNotFound
+
+            with self.object_store.delete_document(document.seminar_id, document.id):
+                document_repository.delete(document)
+                session.commit()
 
     def upload(
         self, seminar_id: str, file: BinaryIO, filename: str, title: str | None = None

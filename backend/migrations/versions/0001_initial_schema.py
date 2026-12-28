@@ -42,7 +42,9 @@ def upgrade() -> None:
         sa.Column("status", sa.Text(), nullable=False),
         sa.Column("created_at", sa.Text(), nullable=False),
         sa.CheckConstraint("status IN ('uploaded', 'processing', 'ready', 'failed')"),
-        sa.ForeignKeyConstraint(["seminar_id", "document_id"], ["documents.seminar_id", "documents.id"]),
+        sa.ForeignKeyConstraint(
+            ["seminar_id", "document_id"], ["documents.seminar_id", "documents.id"], ondelete="CASCADE"
+        ),
         sa.UniqueConstraint("seminar_id", "file_hash"),
         sa.UniqueConstraint("document_id", "version_number"),
     )
@@ -50,7 +52,10 @@ def upgrade() -> None:
         "source_anchors",
         sa.Column("id", sa.Text(), primary_key=True),
         sa.Column(
-            "document_version_id", sa.Text(), sa.ForeignKey("document_versions.id"), nullable=False
+            "document_version_id",
+            sa.Text(),
+            sa.ForeignKey("document_versions.id", ondelete="CASCADE"),
+            nullable=False,
         ),
         sa.Column("page_number", sa.Integer(), nullable=False),
         sa.Column("paragraph_number", sa.Integer()),

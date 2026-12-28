@@ -1,10 +1,16 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Form, HTTPException, Request, Response, UploadFile
+from fastapi.responses import FileResponse
 
 from ...core.exceptions import DuplicatePDF
-from ...modules.documents.document_component import DocumentTooLarge, InvalidPDF, SeminarNotFound
+from ...modules.documents.document_component import (
+    DocumentNotFound,
+    DocumentTooLarge,
+    InvalidPDF,
+    SeminarNotFound,
+)
 from ...modules.documents.schemas import DocumentResponse, DocumentUploadResponse
 
 router = APIRouter(tags=["Documents"])
@@ -37,3 +43,26 @@ def upload_document(
         raise HTTPException(413, "Maximale Dateigröße von 20 MiB überschritten.") from exc
     except InvalidPDF as exc:
         raise HTTPException(415, "PDF-Datei erwartet.") from exc
+
+
+@router.get(
+    "/documents/{document_id}/file",
+    response_class=FileResponse,
+    responses={200: {"content": {"application/pdf": {}}}, 404: {}},
+)
+def download_document(request: Request, document_id: UUID) -> FileResponse:
+    try:
+        path, filename = request.app.state.document_component.download(str(document_id))
+    except DocumentNotFound as exc:
+        raise HTTPException(404, "Dokument oder PDF nicht gefunden.") from exc
+    return FileResponse(path, media_type="application/pdf", filename=filename)
+
+
+@router.delete("/documents/{document_id}", status_code=204, responses={404: {}})
+def delete_document(request: Request, document_id: UUID) -> Response:
+    """Löscht das Dokument mit allen Versionen, PDFs und Quellenankern."""
+    try:
+        request.app.state.document_component.delete(str(document_id))
+    except DocumentNotFound as exc:
+        raise HTTPException(404, "Dokument nicht gefunden.") from exc
+    return Response(status_code=204)

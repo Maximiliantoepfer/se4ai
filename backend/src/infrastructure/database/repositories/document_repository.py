@@ -20,6 +20,9 @@ class DocumentRepository:
     def get_by_id(self, document_id: str) -> Document | None:
         return self.session.get(Document, document_id)
 
+    def delete(self, document: Document) -> None:
+        self.session.delete(document)
+
     def get_by_seminar(self, seminar_id: str) -> list[Document]:
         query = select(Document).where(Document.seminar_id == seminar_id)
         return list(self.session.scalars(query.order_by(Document.title)))

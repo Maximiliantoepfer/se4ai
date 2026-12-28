@@ -7,7 +7,9 @@ from ..database import Base, new_id, utc_now
 class DocumentVersion(Base):
     __tablename__ = "document_versions"
     __table_args__ = (
-        ForeignKeyConstraint(["seminar_id", "document_id"], ["documents.seminar_id", "documents.id"]),
+        ForeignKeyConstraint(
+            ["seminar_id", "document_id"], ["documents.seminar_id", "documents.id"], ondelete="CASCADE"
+        ),
         UniqueConstraint("seminar_id", "file_hash"),
         UniqueConstraint("document_id", "version_number"),
         CheckConstraint("status IN ('uploaded', 'processing', 'ready', 'failed')"),
