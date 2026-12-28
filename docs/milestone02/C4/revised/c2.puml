@@ -14,9 +14,9 @@ System_Boundary(app, "Randnotiz") {
   Container(ui, "Weboberfläche", "Vue.js / TypeScript im Browser", "PDF-Viewer, Eigenbewertung,\nKI-Chat und Gutachten-Editor;\nmarkiert Quellen und KI-Texte.")
   Container(backend, "Anwendungsbackend", "FastAPI / Python", "Verwaltet Begutachtungen und\nKriterien. Erzwingt\nZugriffsschutz, Freigaben und\nabgesicherte KI-Anfragen.")
   Container(server, "Webserver", "Statischer HTTP-Server", "Liefert die\nVue-Anwendung an\nden Browser aus.")
-  ContainerDb(index, "Dokumenten-Suchindex", "Qdrant", "Vektoren und\nSegmentreferenzen je\nPDF-Version für die\nKontextsuche. Keine Ablage der\nPDF-Originale.")
-  ContainerDb(files, "Dokumentenspeicher", "Geschütztes Docker-Volume", "Versionierte PDF-Originale.\nZugriff ausschließlich über das\nBackend.")
-  ContainerDb(db, "Anwendungsdatenbank", "SQLite / Docker-Volume", "Benutzer, Passwort-Hashes,\nSitzungen und Berechtigungen;\nSeminare, Kriterien,\nBewertungen, Gutachten und\nChat; Quellenanker und\nKI-Herkunft.")
+  ContainerDb(index, "Document Store\n(Vektorspeicher)", "Qdrant / Docker", "Vektoren und\nSegmentreferenzen je\nPDF-Version für die\nKontextsuche. Keine Ablage der\nPDF-Originale.")
+  ContainerDb(files, "Object Store\n(Dokumentenspeicher)", "Geschütztes Docker-Volume", "Versionierte PDF-Originale.\nZugriff ausschließlich über das\nBackend.")
+  ContainerDb(db, "Relationale Datenbank\n(Anwendungsdatenbank)", "SQLite / Docker-Volume", "Benutzer, Passwort-Hashes,\nSitzungen und Berechtigungen;\nSeminare, Kriterien,\nBewertungen, Gutachten und\nChat; Quellenanker und\nKI-Herkunft.")
 }
 System_Ext(llm, "LLM-API", "Vom Auftraggeber\nbereitgestelltes LLM für\nbegründete Einschätzungen und\nTextvorschläge.")
 
