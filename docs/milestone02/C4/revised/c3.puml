@@ -56,7 +56,7 @@ Rel_L(rag, llmClient, "Fordert\nEmbeddings an")
 Rel(persistence, db, "Liest und speichert", "SQLAlchemy")
 Rel(llmClient, llm, "Sendet Anfragen", "HTTPS")
 Rel(rag, index, "Indexiert, sucht und löscht", "infrastructure/vectorstore")
-Rel(documents, files, "Verwaltet Originale", "infrastructure/storage")
+Rel(documents, files, "Verwaltet Originale", "infrastructure/objectstore")
 
 Lay_R(seminar, auth)
 Lay_R(auth, submission)
