@@ -51,7 +51,7 @@ def test_upload_document(upload_setup, session, tmp_path):
         "source_anchor_id": document_repository.get_source_anchors(version.id)[0].id,
         "page_number": 1,
         "paragraph_number": 1,
-        "text": document_component.anonymizer.anonymize("Grundlagen"),
+        "text": "Grundlagen",
     }
 
 
@@ -69,7 +69,7 @@ def test_pdf_source_anchors(upload_setup, session):
 
 def test_reprocess_version(upload_setup, session, tmp_path):
     document_component, seminar_id = upload_setup
-    first = document_component.upload(seminar_id, BytesIO(PDF), "rag.pdf")
+    first = document_component.upload(seminar_id, BytesIO(PDF), "rag.pdf", student_name="Grundlagen")
     document_id, version_id = str(first.document_id), str(first.version_id)
     second = document_component.upload_version(document_id, BytesIO(PDF + b"\n"), "v2.pdf")
     repository = DocumentRepository(session)
@@ -77,6 +77,7 @@ def test_reprocess_version(upload_setup, session, tmp_path):
     path = folder / version_id / "anonymized.json"
     other = folder / str(second.version_id) / "anonymized.json"
     unchanged = other.read_bytes()
+    assert json.loads(unchanged)[0]["text"] == "<STUDENT>"
     path.unlink()
     repository.replace_source_anchors(version_id, [])
     repository.update_version_status(version_id, "uploaded")
@@ -84,6 +85,7 @@ def test_reprocess_version(upload_setup, session, tmp_path):
 
     assert document_component.process_version(document_id, version_id) == first
     previous = path.read_bytes()
+    assert json.loads(previous)[0]["text"] == "<STUDENT>"
     document_component.process_version(document_id, version_id)
     anchors = repository.get_source_anchors(version_id)
     assert len(anchors) == 3
