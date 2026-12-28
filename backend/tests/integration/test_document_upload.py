@@ -1,3 +1,4 @@
+import json
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -43,7 +44,15 @@ def test_upload_document(upload_setup, session, tmp_path):
     assert version.file_size == len(PDF)
     assert version.file_hash == sha256(PDF).hexdigest()
     assert version.storage_key == f"{document.seminar_id}/{document.id}/{version.id}/original.pdf"
-    assert (tmp_path / version.storage_key).read_bytes() == PDF
+    original = tmp_path / version.storage_key
+    assert original.read_bytes() == PDF
+    blocks = json.loads(original.with_name("anonymized.json").read_text(encoding="utf-8"))
+    assert blocks[0] == {
+        "source_anchor_id": document_repository.get_source_anchors(version.id)[0].id,
+        "page_number": 1,
+        "paragraph_number": 1,
+        "text": document_component.anonymizer.anonymize("Grundlagen"),
+    }
 
 
 def test_pdf_source_anchors(upload_setup, session):
@@ -58,19 +67,29 @@ def test_pdf_source_anchors(upload_setup, session):
     assert anchors[0].bounding_boxes[0] == pytest.approx([30, 37.312, 119.792, 53.312])
 
 
-def test_reprocess_version(upload_setup, session):
+def test_reprocess_version(upload_setup, session, tmp_path):
     document_component, seminar_id = upload_setup
     first = document_component.upload(seminar_id, BytesIO(PDF), "rag.pdf")
     document_id, version_id = str(first.document_id), str(first.version_id)
     second = document_component.upload_version(document_id, BytesIO(PDF + b"\n"), "v2.pdf")
     repository = DocumentRepository(session)
+    folder = tmp_path / seminar_id / document_id
+    path = folder / version_id / "anonymized.json"
+    other = folder / str(second.version_id) / "anonymized.json"
+    unchanged = other.read_bytes()
+    path.unlink()
     repository.replace_source_anchors(version_id, [])
     repository.update_version_status(version_id, "uploaded")
     session.commit()
 
     assert document_component.process_version(document_id, version_id) == first
+    previous = path.read_bytes()
     document_component.process_version(document_id, version_id)
-    assert len(repository.get_source_anchors(version_id)) == 3
+    anchors = repository.get_source_anchors(version_id)
+    assert len(anchors) == 3
+    assert path.read_bytes() != previous
+    assert [b["source_anchor_id"] for b in json.loads(path.read_bytes())] == [a.id for a in anchors]
+    assert other.read_bytes() == unchanged
     assert len(repository.get_source_anchors(str(second.version_id))) == 3
 
 
