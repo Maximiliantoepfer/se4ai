@@ -16,14 +16,14 @@ def test_document_versions_and_sources(session):
     assert document_repository.get_by_seminar(seminar.id) == [document]
 
     first = document_repository.create_version(
-        document.id,
+        document,
         original_filename="rag.pdf",
         storage_key="v1.pdf",
         file_size=20,
         file_hash="a" * 64,
     )
     second = document_repository.create_version(
-        document.id,
+        document,
         original_filename="rag.pdf",
         storage_key="v2.pdf",
         file_size=30,

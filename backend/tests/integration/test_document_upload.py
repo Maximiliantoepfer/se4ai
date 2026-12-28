@@ -2,10 +2,11 @@ from hashlib import sha256
 from io import BytesIO
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import event
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
+from src.core.exceptions import DuplicatePDF
 from src.infrastructure.database.repositories.document_repository import DocumentRepository
 from src.infrastructure.database.repositories.seminar_repository import SeminarRepository
 from src.infrastructure.objectstore.object_store import ObjectStore
@@ -41,13 +42,28 @@ def test_upload_document(upload_setup, session, tmp_path):
     assert (tmp_path / version.storage_key).read_bytes() == PDF
 
 
+def test_pdf_is_unique_per_seminar(upload_setup, session, tmp_path):
+    document_component, seminar_id = upload_setup
+    other_id = SeminarRepository(session).create("Datenbanken", "WS 2026/27").id
+    session.commit()
+
+    document_component.upload(seminar_id, BytesIO(PDF), "rag.pdf")
+    with pytest.raises(DuplicatePDF):
+        document_component.upload(seminar_id, BytesIO(PDF), "kopie.pdf")
+
+    document_component.upload(seminar_id, BytesIO(PDF + b"\n"), "rag.pdf")
+    document_component.upload(other_id, BytesIO(PDF), "rag.pdf")
+    assert len(DocumentRepository(session).get_by_seminar(seminar_id)) == 2
+    assert len(list(tmp_path.rglob("*.pdf"))) == 3
+
+
 def test_upload_rollback(upload_setup, session, tmp_path):
     document_component, seminar_id = upload_setup
-    session.execute(text("""
-        CREATE TRIGGER reject_version BEFORE INSERT ON document_versions
-        BEGIN SELECT RAISE(ABORT, 'upload failed'); END
-    """))
-    session.commit()
+
+    @event.listens_for(document_component.session_factory, "before_commit")
+    def reject_commit(_):
+        assert list(tmp_path.rglob("*.pdf"))
+        raise IntegrityError(None, None, Exception("upload failed"))
 
     with pytest.raises(IntegrityError, match="upload failed"):
         document_component.upload(seminar_id, BytesIO(PDF), "rag.pdf")
