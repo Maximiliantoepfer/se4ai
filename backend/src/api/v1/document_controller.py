@@ -59,6 +59,14 @@ def upload_version(request: Request, document_id: UUID, file: UploadFile) -> Doc
         )
 
 
+@router.post("/documents/{document_id}/versions/{version_id}/process", responses={404: {}})
+def process_version(request: Request, document_id: UUID, version_id: UUID) -> DocumentUploadResponse:
+    try:
+        return request.app.state.document_component.process_version(str(document_id), str(version_id))
+    except DocumentNotFound as exc:
+        raise HTTPException(404, "Dokumentversion oder PDF nicht gefunden.") from exc
+
+
 @contextmanager
 def _handle_upload_errors():
     try:

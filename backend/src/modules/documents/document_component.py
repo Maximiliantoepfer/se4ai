@@ -91,6 +91,12 @@ class DocumentComponent:
     ) -> DocumentUploadResponse:
         return self._upload(file, filename, document_id=document_id)
 
+    def process_version(self, document_id: str, version_id: str) -> DocumentUploadResponse:
+        path, _ = self.download(document_id, version_id)
+        with self.session_factory.begin() as session:
+            DocumentRepository(session).update_version_status(version_id, "processing")
+        return self._process_pdf(version_id, path)
+
     def _upload(
         self,
         file: BinaryIO,
@@ -134,23 +140,15 @@ class DocumentComponent:
                 key = version.storage_key
                 self.object_store.save(key, content)
                 document_repository.update_version_status(version_id, "processing")
-                document_id = document.id
-                version_number = version.version_number
         except Exception:
             if key is not None:
                 self.object_store.delete(key)
             raise
 
-        status = self._process_pdf(version_id, key)
-        return DocumentUploadResponse(
-            document_id=document_id,
-            version_id=version_id,
-            version_number=version_number,
-            status=status,
-        )
+        return self._process_pdf(version_id, self.object_store.get_path(key))
 
-    def _process_pdf(self, version_id: str, key: str) -> str:
-        pages = parse_pdf(self.object_store.get_path(key))
+    def _process_pdf(self, version_id: str, path: Path) -> DocumentUploadResponse:
+        pages = parse_pdf(path)
         anchors = [
             SourceAnchor(
                 document_version_id=version_id,
@@ -164,6 +162,12 @@ class DocumentComponent:
         status = "ready" if anchors else "failed"
         with self.session_factory.begin() as session:
             document_repository = DocumentRepository(session)
-            document_repository.create_source_anchors(anchors)
-            document_repository.update_version_status(version_id, status, len(pages) or None)
-        return status
+            if anchors:
+                document_repository.replace_source_anchors(version_id, anchors)
+            version = document_repository.update_version_status(version_id, status, len(pages) or None)
+            return DocumentUploadResponse(
+                document_id=version.document_id,
+                version_id=version.id,
+                version_number=version.version_number,
+                status=version.status,
+            )
