@@ -56,6 +56,22 @@ def test_pdf_source_anchors(upload_setup, session):
     assert anchors[0].bounding_boxes[0] == pytest.approx([30, 37.312, 119.792, 53.312])
 
 
+def test_reprocess_version(upload_setup, session):
+    document_component, seminar_id = upload_setup
+    first = document_component.upload(seminar_id, BytesIO(PDF), "rag.pdf")
+    document_id, version_id = str(first.document_id), str(first.version_id)
+    second = document_component.upload_version(document_id, BytesIO(PDF + b"\n"), "v2.pdf")
+    repository = DocumentRepository(session)
+    repository.replace_source_anchors(version_id, [])
+    repository.update_version_status(version_id, "uploaded")
+    session.commit()
+
+    assert document_component.process_version(document_id, version_id) == first
+    document_component.process_version(document_id, version_id)
+    assert len(repository.get_source_anchors(version_id)) == 3
+    assert len(repository.get_source_anchors(str(second.version_id))) == 3
+
+
 def test_pdf_without_text(upload_setup, session):
     document_component, seminar_id = upload_setup
     with (FIXTURES / "no_text.pdf").open("rb") as file:
