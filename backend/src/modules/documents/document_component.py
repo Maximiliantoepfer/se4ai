@@ -9,7 +9,7 @@ from ...infrastructure.database.database import new_id
 from ...infrastructure.database.repositories.document_repository import DocumentRepository
 from ...infrastructure.database.repositories.seminar_repository import SeminarRepository
 from ...infrastructure.objectstore.object_store import ObjectStore
-from .schemas import DocumentUploadResponse
+from .schemas import DocumentResponse, DocumentUploadResponse
 
 MAX_PDF_SIZE = 20 * 1024 * 1024
 
@@ -30,6 +30,14 @@ class DocumentComponent:
     def __init__(self, session_factory: sessionmaker, object_store: ObjectStore):
         self.session_factory = session_factory
         self.object_store = object_store
+
+    def get_by_seminar(self, seminar_id: str) -> list[DocumentResponse]:
+        with self.session_factory() as session:
+            if SeminarRepository(session).get_by_id(seminar_id) is None:
+                raise SeminarNotFound
+
+            documents = DocumentRepository(session).get_by_seminar(seminar_id)
+            return [DocumentResponse.model_validate(document) for document in documents]
 
     def upload(
         self, seminar_id: str, file: BinaryIO, filename: str, title: str | None = None

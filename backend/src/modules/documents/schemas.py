@@ -1,6 +1,14 @@
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
+
+
+class DocumentResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    seminar_id: UUID
+    title: str
 
 
 class DocumentUploadResponse(BaseModel):
