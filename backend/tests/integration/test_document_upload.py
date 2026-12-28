@@ -11,7 +11,7 @@ from src.infrastructure.database.models import SourceAnchor
 from src.infrastructure.database.repositories.document_repository import DocumentRepository
 from src.infrastructure.database.repositories.seminar_repository import SeminarRepository
 from src.infrastructure.objectstore.object_store import ObjectStore
-from src.modules.documents.document_component import DocumentComponent
+from src.modules.documents.document_component import DocumentComponent, DocumentNotFound
 
 PDF = b"%PDF-1.7\n%%EOF"
 
@@ -73,14 +73,32 @@ def test_upload_rollback(upload_setup, session, tmp_path):
     assert not list(tmp_path.rglob("*.pdf"))
 
 
-def test_download_document(upload_setup):
+def test_document_versions(upload_setup):
     document_component, seminar_id = upload_setup
-    result = document_component.upload(seminar_id, BytesIO(PDF), "rag.pdf")
+    first = document_component.upload(seminar_id, BytesIO(PDF), "rag.pdf")
+    document_id = str(first.document_id)
+    second = document_component.upload_version(document_id, BytesIO(PDF + b"\n"), "v2.pdf")
 
-    path, filename = document_component.download(str(result.document_id))
+    versions = document_component.get_versions(document_id)
+    assert [v.id for v in versions] == [second.version_id, first.version_id]
+    assert [v.version_number for v in versions] == [2, 1]
 
+    path, filename = document_component.download(document_id)
+    assert filename == "v2.pdf"
+    assert path.read_bytes() == PDF + b"\n"
+
+    path, filename = document_component.download(document_id, str(first.version_id))
     assert filename == "rag.pdf"
     assert path.read_bytes() == PDF
+
+
+def test_download_rejects_version_of_another_document(upload_setup):
+    document_component, seminar_id = upload_setup
+    first = document_component.upload(seminar_id, BytesIO(PDF), "rag.pdf")
+    other = document_component.upload(seminar_id, BytesIO(PDF + b"\n"), "other.pdf")
+
+    with pytest.raises(DocumentNotFound):
+        document_component.download(str(first.document_id), str(other.version_id))
 
 
 def test_delete_document(upload_setup, session, tmp_path):
