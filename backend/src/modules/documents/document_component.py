@@ -6,9 +6,11 @@ from sqlalchemy.orm import sessionmaker
 
 from ...core.exceptions import RandnotizError
 from ...infrastructure.database.database import new_id
+from ...infrastructure.database.models import SourceAnchor
 from ...infrastructure.database.repositories.document_repository import DocumentRepository
 from ...infrastructure.database.repositories.seminar_repository import SeminarRepository
 from ...infrastructure.objectstore.object_store import ObjectStore
+from .pdf_parser import parse_pdf
 from .schemas import DocumentResponse, DocumentUploadResponse, DocumentVersionResponse
 
 MAX_PDF_SIZE = 20 * 1024 * 1024
@@ -131,13 +133,37 @@ class DocumentComponent:
                 )
                 key = version.storage_key
                 self.object_store.save(key, content)
-                return DocumentUploadResponse(
-                    document_id=document.id,
-                    version_id=version.id,
-                    version_number=version.version_number,
-                    status=version.status,
-                )
+                document_repository.update_version_status(version_id, "processing")
+                document_id = document.id
+                version_number = version.version_number
         except Exception:
             if key is not None:
                 self.object_store.delete(key)
             raise
+
+        status = self._process_pdf(version_id, key)
+        return DocumentUploadResponse(
+            document_id=document_id,
+            version_id=version_id,
+            version_number=version_number,
+            status=status,
+        )
+
+    def _process_pdf(self, version_id: str, key: str) -> str:
+        pages = parse_pdf(self.object_store.get_path(key))
+        anchors = [
+            SourceAnchor(
+                document_version_id=version_id,
+                page_number=page_number,
+                paragraph_number=paragraph_number,
+                bounding_boxes=[block.bounding_box],
+            )
+            for page_number, blocks in enumerate(pages, start=1)
+            for paragraph_number, block in enumerate(blocks, start=1)
+        ]
+        status = "ready" if anchors else "failed"
+        with self.session_factory.begin() as session:
+            document_repository = DocumentRepository(session)
+            document_repository.create_source_anchors(anchors)
+            document_repository.update_version_status(version_id, status, len(pages) or None)
+        return status

@@ -1,5 +1,6 @@
 from hashlib import sha256
 from io import BytesIO
+from pathlib import Path
 
 import pytest
 from sqlalchemy import event
@@ -7,13 +8,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
 from src.core.exceptions import DuplicatePDF
-from src.infrastructure.database.models import SourceAnchor
 from src.infrastructure.database.repositories.document_repository import DocumentRepository
 from src.infrastructure.database.repositories.seminar_repository import SeminarRepository
 from src.infrastructure.objectstore.object_store import ObjectStore
 from src.modules.documents.document_component import DocumentComponent, DocumentNotFound
 
-PDF = b"%PDF-1.7\n%%EOF"
+FIXTURES = Path(__file__).parents[1] / "fixtures"
+PDF = (FIXTURES / "text.pdf").read_bytes()
 
 
 @pytest.fixture
@@ -35,12 +36,36 @@ def test_upload_document(upload_setup, session, tmp_path):
     assert document.title == "rag"
     assert version.document_id == document.id
     assert version.version_number == result.version_number == 1
-    assert version.status == result.status == "uploaded"
+    assert version.status == result.status == "ready"
     assert version.original_filename == "rag.pdf"
     assert version.file_size == len(PDF)
     assert version.file_hash == sha256(PDF).hexdigest()
     assert version.storage_key == f"{document.seminar_id}/{document.id}/{version.id}/original.pdf"
     assert (tmp_path / version.storage_key).read_bytes() == PDF
+
+
+def test_pdf_source_anchors(upload_setup, session):
+    document_component, seminar_id = upload_setup
+    result = document_component.upload(seminar_id, BytesIO(PDF), "rag.pdf")
+    repository = DocumentRepository(session)
+    version_id = str(result.version_id)
+    anchors = repository.get_source_anchors(version_id)
+
+    assert repository.get_version(version_id).page_count == 2
+    assert [(a.page_number, a.paragraph_number) for a in anchors] == [(1, 1), (1, 2), (2, 1)]
+    assert anchors[0].bounding_boxes[0] == pytest.approx([30, 37.312, 119.792, 53.312])
+
+
+def test_pdf_without_text(upload_setup, session):
+    document_component, seminar_id = upload_setup
+    with (FIXTURES / "no_text.pdf").open("rb") as file:
+        result = document_component.upload(seminar_id, file, "no_text.pdf")
+    repository = DocumentRepository(session)
+    version = repository.get_version(str(result.version_id))
+
+    assert version.status == result.status == "failed"
+    assert version.page_count == 1
+    assert repository.get_source_anchors(version.id) == []
 
 
 def test_pdf_is_unique_per_seminar(upload_setup, session, tmp_path):
@@ -105,8 +130,6 @@ def test_delete_document(upload_setup, session, tmp_path):
     document_component, seminar_id = upload_setup
     result = document_component.upload(seminar_id, BytesIO(PDF), "rag.pdf")
     document_id, version_id = str(result.document_id), str(result.version_id)
-    session.add(SourceAnchor(document_version_id=version_id, page_number=1, bounding_boxes=[]))
-    session.commit()
 
     document_component.delete(document_id)
 
