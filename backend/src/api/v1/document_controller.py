@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from typing import Annotated
 from uuid import UUID
 
@@ -11,9 +12,14 @@ from ...modules.documents.document_component import (
     InvalidPDF,
     SeminarNotFound,
 )
-from ...modules.documents.schemas import DocumentResponse, DocumentUploadResponse
+from ...modules.documents.schemas import (
+    DocumentResponse,
+    DocumentUploadResponse,
+    DocumentVersionResponse,
+)
 
 router = APIRouter(tags=["Documents"])
+UPLOAD_RESPONSES = {404: {}, 409: {}, 413: {}, 415: {}}
 
 
 @router.get("/seminars/{seminar_id}/documents", responses={404: {}})
@@ -24,19 +30,43 @@ def list_documents(request: Request, seminar_id: UUID) -> list[DocumentResponse]
         raise HTTPException(404, "Seminar nicht gefunden.") from exc
 
 
-@router.post("/documents", status_code=201, responses={404: {}, 409: {}, 413: {}, 415: {}})
+@router.post("/documents", status_code=201, responses=UPLOAD_RESPONSES)
 def upload_document(
     request: Request,
     seminar_id: Annotated[UUID, Form()],
     file: UploadFile,
     title: Annotated[str | None, Form()] = None,
 ) -> DocumentUploadResponse:
-    try:
+    with _handle_upload_errors():
         return request.app.state.document_component.upload(
             str(seminar_id), file.file, file.filename or "document.pdf", title
         )
+
+
+@router.get("/documents/{document_id}/versions", responses={404: {}})
+def list_versions(request: Request, document_id: UUID) -> list[DocumentVersionResponse]:
+    try:
+        return request.app.state.document_component.get_versions(str(document_id))
+    except DocumentNotFound as exc:
+        raise HTTPException(404, "Dokument nicht gefunden.") from exc
+
+
+@router.post("/documents/{document_id}/versions", status_code=201, responses=UPLOAD_RESPONSES)
+def upload_version(request: Request, document_id: UUID, file: UploadFile) -> DocumentUploadResponse:
+    with _handle_upload_errors():
+        return request.app.state.document_component.upload_version(
+            str(document_id), file.file, file.filename or "document.pdf"
+        )
+
+
+@contextmanager
+def _handle_upload_errors():
+    try:
+        yield
     except SeminarNotFound as exc:
         raise HTTPException(404, "Seminar nicht gefunden.") from exc
+    except DocumentNotFound as exc:
+        raise HTTPException(404, "Dokument nicht gefunden.") from exc
     except DuplicatePDF as exc:
         raise HTTPException(409, "Diese PDF ist in diesem Seminar bereits vorhanden.") from exc
     except DocumentTooLarge as exc:
@@ -50,9 +80,13 @@ def upload_document(
     response_class=FileResponse,
     responses={200: {"content": {"application/pdf": {}}}, 404: {}},
 )
-def download_document(request: Request, document_id: UUID) -> FileResponse:
+def download_document(
+    request: Request, document_id: UUID, version_id: UUID | None = None
+) -> FileResponse:
     try:
-        path, filename = request.app.state.document_component.download(str(document_id))
+        path, filename = request.app.state.document_component.download(
+            str(document_id), str(version_id) if version_id else None
+        )
     except DocumentNotFound as exc:
         raise HTTPException(404, "Dokument oder PDF nicht gefunden.") from exc
     return FileResponse(path, media_type="application/pdf", filename=filename)

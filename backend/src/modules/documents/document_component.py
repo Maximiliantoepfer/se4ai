@@ -9,7 +9,7 @@ from ...infrastructure.database.database import new_id
 from ...infrastructure.database.repositories.document_repository import DocumentRepository
 from ...infrastructure.database.repositories.seminar_repository import SeminarRepository
 from ...infrastructure.objectstore.object_store import ObjectStore
-from .schemas import DocumentResponse, DocumentUploadResponse
+from .schemas import DocumentResponse, DocumentUploadResponse, DocumentVersionResponse
 
 MAX_PDF_SIZE = 20 * 1024 * 1024
 
@@ -43,10 +43,24 @@ class DocumentComponent:
             documents = DocumentRepository(session).get_by_seminar(seminar_id)
             return [DocumentResponse.model_validate(document) for document in documents]
 
-    def download(self, document_id: str) -> tuple[Path, str]:
+    def get_versions(self, document_id: str) -> list[DocumentVersionResponse]:
         with self.session_factory() as session:
-            version = DocumentRepository(session).get_latest_version(document_id)
-            if version is None:
+            document_repository = DocumentRepository(session)
+            if document_repository.get_by_id(document_id) is None:
+                raise DocumentNotFound
+
+            versions = document_repository.get_versions(document_id)
+            return [DocumentVersionResponse.model_validate(version) for version in versions]
+
+    def download(self, document_id: str, version_id: str | None = None) -> tuple[Path, str]:
+        with self.session_factory() as session:
+            document_repository = DocumentRepository(session)
+            version = (
+                document_repository.get_version(version_id)
+                if version_id is not None
+                else document_repository.get_latest_version(document_id)
+            )
+            if version is None or version.document_id != document_id:
                 raise DocumentNotFound
 
             path = self.object_store.get_path(version.storage_key)
@@ -68,6 +82,22 @@ class DocumentComponent:
     def upload(
         self, seminar_id: str, file: BinaryIO, filename: str, title: str | None = None
     ) -> DocumentUploadResponse:
+        return self._upload(file, filename, seminar_id=seminar_id, title=title)
+
+    def upload_version(
+        self, document_id: str, file: BinaryIO, filename: str
+    ) -> DocumentUploadResponse:
+        return self._upload(file, filename, document_id=document_id)
+
+    def _upload(
+        self,
+        file: BinaryIO,
+        filename: str,
+        *,
+        seminar_id: str | None = None,
+        title: str | None = None,
+        document_id: str | None = None,
+    ) -> DocumentUploadResponse:
         content = file.read(MAX_PDF_SIZE + 1)
         if len(content) > MAX_PDF_SIZE:
             raise DocumentTooLarge
@@ -75,22 +105,27 @@ class DocumentComponent:
             raise InvalidPDF
 
         original = PureWindowsPath(filename)
-        title = (title or "").strip() or original.stem
         file_hash = sha256(content).hexdigest()
         key = None
         try:
             with self.session_factory.begin() as session:
-                if SeminarRepository(session).get_by_id(seminar_id) is None:
-                    raise SeminarNotFound
-
                 document_repository = DocumentRepository(session)
-                document = document_repository.create(seminar_id, title)
+                if document_id is not None:
+                    document = document_repository.get_by_id(document_id)
+                    if document is None:
+                        raise DocumentNotFound
+                else:
+                    if seminar_id is None or SeminarRepository(session).get_by_id(seminar_id) is None:
+                        raise SeminarNotFound
+                    title = (title or "").strip() or original.stem
+                    document = document_repository.create(seminar_id, title)
+
                 version_id = new_id()
                 version = document_repository.create_version(
                     document,
                     version_id=version_id,
                     original_filename=original.name,
-                    storage_key=f"{seminar_id}/{document.id}/{version_id}/original.pdf",
+                    storage_key=f"{document.seminar_id}/{document.id}/{version_id}/original.pdf",
                     file_size=len(content),
                     file_hash=file_hash,
                 )
