@@ -13,3 +13,12 @@ class SeminarCreateRequest(BaseModel):
 
 class SeminarCreateResponse(BaseModel):
     seminar_id: UUID
+
+
+class SeminarResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    name: str
+    semester: str
+    description: str | None
