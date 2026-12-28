@@ -1,4 +1,4 @@
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
@@ -80,16 +80,21 @@ class DocumentRepository:
 
     def update_version_status(
         self, version_id: str, status: str, page_count: int | None = None
-    ) -> None:
+    ) -> DocumentVersion:
         version = self.session.get_one(DocumentVersion, version_id)
         version.status = status
         if page_count is not None:
             version.page_count = page_count
         self.session.flush()
+        return version
 
     def create_source_anchors(self, anchors: list[SourceAnchor]) -> None:
         self.session.add_all(anchors)
         self.session.flush()
+
+    def replace_source_anchors(self, version_id: str, anchors: list[SourceAnchor]) -> None:
+        self.session.execute(delete(SourceAnchor).where(SourceAnchor.document_version_id == version_id))
+        self.create_source_anchors(anchors)
 
     def get_source_anchors(self, version_id: str) -> list[SourceAnchor]:
         query = (
