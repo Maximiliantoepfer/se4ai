@@ -86,9 +86,16 @@ class DocumentComponent:
                 session.commit()
 
     def upload(
-        self, seminar_id: str, file: BinaryIO, filename: str, title: str | None = None
+        self,
+        seminar_id: str,
+        file: BinaryIO,
+        filename: str,
+        title: str | None = None,
+        student_name: str | None = None,
     ) -> DocumentUploadResponse:
-        return self._upload(file, filename, seminar_id=seminar_id, title=title)
+        return self._upload(
+            file, filename, seminar_id=seminar_id, title=title, student_name=student_name
+        )
 
     def upload_version(
         self, document_id: str, file: BinaryIO, filename: str
@@ -108,6 +115,7 @@ class DocumentComponent:
         *,
         seminar_id: str | None = None,
         title: str | None = None,
+        student_name: str | None = None,
         document_id: str | None = None,
     ) -> DocumentUploadResponse:
         content = file.read(MAX_PDF_SIZE + 1)
@@ -130,7 +138,8 @@ class DocumentComponent:
                     if seminar_id is None or SeminarRepository(session).get_by_id(seminar_id) is None:
                         raise SeminarNotFound
                     title = (title or "").strip() or original.stem
-                    document = document_repository.create(seminar_id, title)
+                    student_name = (student_name or "").strip() or None
+                    document = document_repository.create(seminar_id, title, student_name)
 
                 version_id = new_id()
                 version = document_repository.create_version(
@@ -152,7 +161,7 @@ class DocumentComponent:
         return self._process_pdf(version_id, self.object_store.get_path(key))
 
     def _anonymize(
-        self, version_id: str, pages: list[list[TextBlock]]
+        self, version_id: str, pages: list[list[TextBlock]], student_name: str | None
     ) -> tuple[list[SourceAnchor], list[dict]]:
         anchors = []
         blocks = []
@@ -171,7 +180,7 @@ class DocumentComponent:
                         "source_anchor_id": anchor.id,
                         "page_number": page_number,
                         "paragraph_number": paragraph_number,
-                        "text": self.anonymizer.anonymize(block.text),
+                        "text": self.anonymizer.anonymize(block.text, student_name),
                     }
                 )
         return anchors, blocks
@@ -181,7 +190,8 @@ class DocumentComponent:
             document_repository = DocumentRepository(session)
             try:
                 pages = parse_pdf(path)
-                anchors, blocks = self._anonymize(version_id, pages)
+                student_name = document_repository.get_student_name(version_id)
+                anchors, blocks = self._anonymize(version_id, pages, student_name)
                 if anchors:
                     document_repository.replace_source_anchors(version_id, anchors)
 

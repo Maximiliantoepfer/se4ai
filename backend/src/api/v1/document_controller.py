@@ -36,10 +36,17 @@ def upload_document(
     seminar_id: Annotated[UUID, Form()],
     file: UploadFile,
     title: Annotated[str | None, Form()] = None,
+    student_name: Annotated[
+        str | None,
+        Form(
+            description="Vollständiger Name. Für alle Versionen gespeichert und im Text durch "
+            "`<STUDENT>` ersetzt. Ohne Angabe bleiben Namen erhalten. Original-PDF unverändert."
+        ),
+    ] = None,
 ) -> DocumentUploadResponse:
     with _handle_upload_errors():
         return request.app.state.document_component.upload(
-            str(seminar_id), file.file, file.filename or "document.pdf", title
+            str(seminar_id), file.file, file.filename or "document.pdf", title, student_name
         )
 
 

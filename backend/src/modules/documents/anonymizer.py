@@ -1,13 +1,9 @@
-from presidio_analyzer import AnalyzerEngine, Pattern, PatternRecognizer, RecognizerRegistry
-from presidio_analyzer.nlp_engine import SpacyNlpEngine
-from presidio_analyzer.predefined_recognizers import (
-    EmailRecognizer,
-    PhoneRecognizer,
-    SpacyRecognizer,
-)
+import re
+
+from presidio_analyzer import Pattern, PatternRecognizer, RecognizerResult
+from presidio_analyzer.predefined_recognizers import EmailRecognizer, PhoneRecognizer
 from presidio_anonymizer import AnonymizerEngine
 
-LANGUAGES = ["de", "en"]
 STUDENT_ID = Pattern(
     "Student ID",
     r"\b(?:matrikelnummer|matr(?:ikel)?\.?[\s-]*nr\.?|student[\s-]+id|matriculation\s+number)"
@@ -18,40 +14,21 @@ STUDENT_ID = Pattern(
 
 class Anonymizer:
     def __init__(self):
-        registry = RecognizerRegistry(
-            supported_languages=LANGUAGES,
-            recognizers=[
-                SpacyRecognizer(supported_language="de", supported_entities=["PERSON"]),
-                SpacyRecognizer(supported_language="en", supported_entities=["PERSON"]),
-                # Run the shared phone, email and student ID rules only once.
-                PhoneRecognizer(supported_language="de", supported_regions=["DE", "GB", "US"]),
-                # Prefer exact email matches over names, without a domain lookup.
-                PatternRecognizer(
-                    supported_language="de",
-                    supported_entity="EMAIL_ADDRESS",
-                    patterns=[Pattern(p.name, p.regex, 1.0) for p in EmailRecognizer.PATTERNS],
-                ),
-                PatternRecognizer(
-                    supported_language="de",
-                    supported_entity="STUDENT_ID",
-                    patterns=[STUDENT_ID],
-                ),
-            ],
-        )
-        self.analyzer = AnalyzerEngine(
-            registry=registry,
-            supported_languages=LANGUAGES,
-            nlp_engine=SpacyNlpEngine(
-                models=[
-                    {"lang_code": "de", "model_name": "de_core_news_sm"},
-                    {"lang_code": "en", "model_name": "en_core_web_sm"},
-                ]
-            ),
-        )
+        self.recognizers = [
+            PhoneRecognizer(supported_regions=["DE", "GB", "US"]),
+            # Use the email pattern without a domain lookup.
+            PatternRecognizer(supported_entity="EMAIL_ADDRESS", patterns=EmailRecognizer.PATTERNS),
+            PatternRecognizer(supported_entity="STUDENT_ID", patterns=[STUDENT_ID]),
+        ]
         self.anonymizer = AnonymizerEngine()
 
-    def anonymize(self, text: str) -> str:
+    def anonymize(self, text: str, student_name: str | None = None) -> str:
         results = []
-        for language in LANGUAGES:
-            results.extend(self.analyzer.analyze(text=text, language=language))
+        for recognizer in self.recognizers:
+            results.extend(recognizer.analyze(text, recognizer.supported_entities))
+
+        name = r"\s+".join(map(re.escape, (student_name or "").split()))
+        if name:
+            for match in re.finditer(rf"(?<!\w){name}(?!\w)", text, re.IGNORECASE):
+                results.append(RecognizerResult("STUDENT", match.start(), match.end(), 1.0))
         return self.anonymizer.anonymize(text=text, analyzer_results=results).text
