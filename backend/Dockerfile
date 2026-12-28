@@ -9,5 +9,7 @@ ENV PATH="/app/.venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1
 RUN useradd --create-home app && mkdir -p /run/secrets /data/database /data/documents \
     && chown -R app:app /data
 COPY src/ src/
+COPY alembic.ini ./
+COPY migrations/ migrations/
 USER app
-CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn src.main:app --host 0.0.0.0 --port 8000"]
