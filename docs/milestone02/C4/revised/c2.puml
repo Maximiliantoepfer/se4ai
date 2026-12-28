@@ -1,0 +1,36 @@
+@startuml
+!include <C4/C4_Container>
+LAYOUT_LANDSCAPE()
+
+skinparam defaultFontName "DejaVu Sans Condensed"
+skinparam wrapWidth 235
+skinparam roundCorner 4
+skinparam nodesep 50
+
+title Randnotiz - C4 Level 2: Container\nAnwendungen, Datenspeicher und Kommunikation | Zielarchitektur
+
+Person(teacher, "Lehrperson", "Bewertet Seminararbeiten\neigenständig, prüft\nKI-Vorschläge und gibt\nGutachten frei.")
+System_Boundary(app, "Randnotiz") {
+  Container(ui, "Weboberfläche", "Vue.js / TypeScript im Browser", "PDF-Viewer, Eigenbewertung,\nKI-Chat und Gutachten-Editor;\nmarkiert Quellen und KI-Texte.")
+  Container(backend, "Anwendungsbackend", "FastAPI / Python", "Verwaltet Begutachtungen und\nKriterien. Erzwingt\nZugriffsschutz, Freigaben und\nabgesicherte KI-Anfragen.")
+  Container(server, "Webserver", "Statischer HTTP-Server", "Liefert die\nVue-Anwendung an\nden Browser aus.")
+  ContainerDb(index, "Dokumenten-Suchindex", "Qdrant", "Vektoren und\nSegmentreferenzen je\nPDF-Version für die\nKontextsuche. Keine Ablage der\nPDF-Originale.")
+  ContainerDb(files, "Dokumentenspeicher", "Geschütztes Docker-Volume", "Versionierte PDF-Originale.\nZugriff ausschließlich über das\nBackend.")
+  ContainerDb(db, "Anwendungsdatenbank", "SQLite / Docker-Volume", "Benutzer, Passwort-Hashes,\nSitzungen und Berechtigungen;\nSeminare, Kriterien,\nBewertungen, Gutachten und\nChat; Quellenanker und\nKI-Herkunft.")
+}
+System_Ext(llm, "LLM-API", "Vom Auftraggeber\nbereitgestelltes LLM für\nbegründete Einschätzungen und\nTextvorschläge.")
+
+Rel(teacher, ui, "Begutachtet Arbeiten und\ngibt Gutachten frei")
+Rel(ui, backend, "Ruft Fachfunktionen und\nautorisierte Dokumente ab", "HTTPS /api/v1 / JSON und PDF")
+Rel(ui, server, "Lädt die Weboberfläche", "HTTPS / HTML, CSS,\nJavaScript")
+Rel(backend, index, "Indexiert und durchsucht\nversionierte\nDokumentsegmente", "HTTP / internes Docker-Netz")
+Rel(backend, files, "Verwaltet autorisierte\nPDF-Originale", "Lokaler Dateizugriff")
+Rel(backend, db, "Liest und schreibt\nFachversionen und\nEreignisse", "SQLAlchemy / SQLite")
+Rel(backend, llm, "Sendet anonymisierte\nKI-Anfragen", "HTTPS / API-Vertrag offen")
+
+Lay_D(server, backend)
+Lay_D(db, files)
+Lay_D(files, index)
+
+SHOW_LEGEND()
+@enduml

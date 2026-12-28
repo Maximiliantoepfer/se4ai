@@ -1,0 +1,53 @@
+@startuml
+!include <C4/C4_Component>
+
+skinparam defaultFontName "DejaVu Sans Condensed"
+skinparam wrapWidth 235
+skinparam roundCorner 4
+skinparam nodesep 60
+skinparam ranksep 88
+
+title Randnotiz - C4 Level 3: Anwendungsbackend\nAnmeldung, Seminare und Einreichungen | sechs Komponenten im Python-Backend
+
+Container(ui, "Weboberfläche", "TypeScript / Browser", "PDF-Viewer, Eigenbewertung,\nKI-Chat und Gutachten-Editor;\nmarkiert Quellen und KI-Texte.")
+Container_Boundary(backend, "Anwendungsbackend (Python)") {
+  Component(auth, "Authcontroller", "Python / HTTP-Einstiegspunkt", "Login und Logout. Delegiert die\nPrüfung der Zugangsdaten\nsowie das Anlegen und Beenden\neiner Sitzung an Security.")
+  Component(submission, "Submissioncontroller", "Python / HTTP-Einstiegspunkt", "Arbeiten hochladen und\nanzeigen. Eigenbewertung,\nKI-Abgleich, Chat und\nGutachten bedienen.")
+  Component(seminar, "Seminarcontroller", "Python / HTTP-Einstiegspunkt", "Seminare anlegen und\nbearbeiten. Bewertungsmaßstab\nimportieren, bearbeiten und\nzuordnen.")
+
+  Component(security, "Security Component", "Python / Authentifizierung und\nMiddleware", "Prüft Zugangsdaten und\nverwaltet Sitzungen. Prüft\nSitzung und Zugriff auf Seminar\nbzw. Einreichung vor jeder\nFachoperation.")
+  Component(grading, "Grading Component", "Python / Bewertungslogik", "Verwaltet Maßstäbe und\nBewertungen. Erst\nEigenbewertung, dann\nKI-Abgleich mit Quellen.\nVerwaltet Chat, Gutachten und\nmenschliche Freigabe.")
+  Component(documents, "Document Component", "Python / Dokumentverarbeitung", "Verwaltet Upload und\nPDF-Versionen. Extrahiert Text,\nbildet ggf. Chunks und löst\nQuellen auf Originalstellen auf.")
+}
+
+System_Ext(llm, "LLM-API", "Vom Auftraggeber\nbereitgestelltes LLM für\nbegründete Einschätzungen und\nTextvorschläge.")
+ContainerDb(db, "Anwendungsdatenbank", "Relationale DB (SQLite)", "Benutzer, Passwort-Hashes,\nSitzungen und Berechtigungen;\nSeminare, Kriterien,\nBewertungen, Gutachten und\nChat; Quellenanker und\nKI-Herkunft.")
+ContainerDb(index, "Dokumenten-Suchindex", "Qdrant", "Vektoren und\nSegmentreferenzen je\nPDF-Version für die\nKontextsuche. Keine Ablage der\nPDF-Originale.")
+ContainerDb(files, "Dokumentenspeicher", "Geschütztes Dateisystem", "Versionierte PDF-Originale.\nZugriff ausschließlich über das\nBackend.")
+
+Rel(ui, auth, "Meldet sich an und ab", "HTTPS / JSON,\nSitzungscookie")
+Rel(ui, submission, "Bearbeitet Einreichungen\nund Gutachten", "HTTPS / JSON, PDF,\nUpload")
+Rel(ui, seminar, "Verwaltet Seminare und\nMaßstäbe", "HTTPS / JSON, Upload")
+Rel(auth, security, "Prüft Zugangsdaten und\nstartet / beendet Sitzung")
+Rel(submission, security, "Prüft Identität und Zugriff")
+Rel(submission, grading, "Delegiert Upload und\nBewertungsablauf")
+Rel(seminar, security, "Prüft Identität und Zugriff")
+Rel(seminar, grading, "Verwaltet und bindet\nMaßstäbe")
+Rel(seminar, db, "Speichert Seminardaten", "SQLite / lokaler Treiber")
+Rel_R(grading, documents, "Verarbeitet Dateien und\nbezieht belegbaren\nKontext")
+Rel(security, db, "Liest Benutzerkonten,\nPasswort-Hashes und\nBerechtigungen. Speichert\nund löscht Sitzungen.", "SQLite / lokaler Treiber")
+Rel(grading, llm, "Sendet ausschließlich\nanonymisierten Kontext", "HTTPS / Auftraggeber-API")
+Rel(grading, db, "Speichert Maßstäbe,\nBewertungen und\nHerkunft", "SQLite / lokaler Treiber")
+Rel(documents, db, "Speichert\nDokumentversionen und\nQuellenanker", "SQLite / lokaler Treiber")
+Rel(documents, index, "Indexiert und sucht\nSegmente", "HTTP / Qdrant-API")
+Rel(documents, files, "Verwaltet Originaldateien", "Dateisystemzugriff")
+
+Lay_R(auth, submission)
+Lay_R(submission, seminar)
+Lay_R(security, grading)
+Lay_R(llm, db)
+Lay_R(db, index)
+Lay_R(index, files)
+
+SHOW_LEGEND()
+@enduml

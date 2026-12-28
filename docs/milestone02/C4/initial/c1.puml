@@ -1,0 +1,19 @@
+@startuml
+!include <C4/C4_Context>
+LAYOUT_LANDSCAPE()
+
+skinparam defaultFontName "DejaVu Sans Condensed"
+skinparam wrapWidth 235
+skinparam roundCorner 4
+
+title Randnotiz - C4 Level 1: Systemkontext\nKI-Co-Writer für Gutachten zu Seminararbeiten | Zielarchitektur
+
+Person(teacher, "Lehrperson", "Bewertet Seminararbeiten\neigenständig, prüft\nKI-Vorschläge und gibt\nGutachten frei.")
+System(app, "Randnotiz", "Unterstützt die\nkriteriengebundene\nBegutachtung mit\nQuellenbelegen und\nKI-Vorschlägen. Die Lehrperson\nentscheidet über das Gutachten.")
+System_Ext(llm, "LLM-API", "Vom Auftraggeber\nbereitgestelltes LLM für\nbegründete Einschätzungen und\nTextvorschläge.")
+
+Rel(teacher, app, "Nutzt (Begutachtet\nSeminararbeiten anhand\neigener Kriterien und\nprüft Vorschläge)")
+Rel(app, llm, "Fordert quellengebundene\nEinschätzungen und\nFormulierungsvorschläge\nan")
+
+SHOW_LEGEND()
+@enduml
