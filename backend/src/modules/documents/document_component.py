@@ -10,6 +10,7 @@ from ...infrastructure.database.models import SourceAnchor
 from ...infrastructure.database.repositories.document_repository import DocumentRepository
 from ...infrastructure.database.repositories.seminar_repository import SeminarRepository
 from ...infrastructure.objectstore.object_store import ObjectStore
+from .anonymizer import Anonymizer
 from .pdf_parser import parse_pdf
 from .schemas import DocumentResponse, DocumentUploadResponse, DocumentVersionResponse
 
@@ -33,9 +34,12 @@ class DocumentNotFound(RandnotizError):
 
 
 class DocumentComponent:
-    def __init__(self, session_factory: sessionmaker, object_store: ObjectStore):
+    def __init__(
+        self, session_factory: sessionmaker, object_store: ObjectStore, anonymizer: Anonymizer
+    ):
         self.session_factory = session_factory
         self.object_store = object_store
+        self.anonymizer = anonymizer
 
     def get_by_seminar(self, seminar_id: str) -> list[DocumentResponse]:
         with self.session_factory() as session:
@@ -159,6 +163,10 @@ class DocumentComponent:
             for page_number, blocks in enumerate(pages, start=1)
             for paragraph_number, block in enumerate(blocks, start=1)
         ]
+        for blocks in pages:
+            for block in blocks:
+                block.text = self.anonymizer.anonymize(block.text)
+
         status = "ready" if anchors else "failed"
         with self.session_factory.begin() as session:
             document_repository = DocumentRepository(session)

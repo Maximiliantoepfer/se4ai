@@ -6,6 +6,12 @@ from alembic.config import Config
 from sqlalchemy.orm import Session
 
 from src.infrastructure.database.database import create_db_engine
+from src.modules.documents.anonymizer import Anonymizer
+
+
+@pytest.fixture(scope="session")
+def anonymizer():
+    return Anonymizer()
 
 
 @pytest.fixture

@@ -18,10 +18,12 @@ PDF = (FIXTURES / "text.pdf").read_bytes()
 
 
 @pytest.fixture
-def upload_setup(session, tmp_path):
+def upload_setup(session, tmp_path, anonymizer):
     seminar_id = SeminarRepository(session).create("SE4AI", "WS 2026/27").id
     session.commit()
-    document_component = DocumentComponent(sessionmaker(session.get_bind()), ObjectStore(tmp_path))
+    document_component = DocumentComponent(
+        sessionmaker(session.get_bind()), ObjectStore(tmp_path), anonymizer
+    )
     return document_component, seminar_id
 
 
