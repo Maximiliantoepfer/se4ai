@@ -1,3 +1,4 @@
+import json
 from contextlib import contextmanager
 from pathlib import Path
 from shutil import rmtree
@@ -15,6 +16,30 @@ class ObjectStore:
         path = self.get_path(key)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
+
+    @contextmanager
+    def save_anonymized(self, pdf_path: Path, blocks: list[dict]):
+        path = pdf_path.with_name("anonymized.json")
+        previous = path.read_bytes() if path.exists() else None
+        self._replace(path, json.dumps(blocks, ensure_ascii=False).encode("utf-8"))
+        try:
+            yield
+        except Exception:
+            # Restore the file if the database commit fails.
+            if previous is None:
+                path.unlink(missing_ok=True)
+            else:
+                self._replace(path, previous)
+            raise
+
+    @staticmethod
+    def _replace(path: Path, content: bytes) -> None:
+        temporary = path.with_name(path.name + ".tmp")
+        try:
+            temporary.write_bytes(content)
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
 
     def delete(self, key: str) -> None:
         self.get_path(key).unlink(missing_ok=True)

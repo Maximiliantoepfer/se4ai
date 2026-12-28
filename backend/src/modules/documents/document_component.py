@@ -11,7 +11,7 @@ from ...infrastructure.database.repositories.document_repository import Document
 from ...infrastructure.database.repositories.seminar_repository import SeminarRepository
 from ...infrastructure.objectstore.object_store import ObjectStore
 from .anonymizer import Anonymizer
-from .pdf_parser import parse_pdf
+from .pdf_parser import TextBlock, parse_pdf
 from .schemas import DocumentResponse, DocumentUploadResponse, DocumentVersionResponse
 
 MAX_PDF_SIZE = 20 * 1024 * 1024
@@ -151,31 +151,58 @@ class DocumentComponent:
 
         return self._process_pdf(version_id, self.object_store.get_path(key))
 
-    def _process_pdf(self, version_id: str, path: Path) -> DocumentUploadResponse:
-        pages = parse_pdf(path)
-        anchors = [
-            SourceAnchor(
-                document_version_id=version_id,
-                page_number=page_number,
-                paragraph_number=paragraph_number,
-                bounding_boxes=[block.bounding_box],
-            )
-            for page_number, blocks in enumerate(pages, start=1)
-            for paragraph_number, block in enumerate(blocks, start=1)
-        ]
-        for blocks in pages:
-            for block in blocks:
-                block.text = self.anonymizer.anonymize(block.text)
+    def _anonymize(
+        self, version_id: str, pages: list[list[TextBlock]]
+    ) -> tuple[list[SourceAnchor], list[dict]]:
+        anchors = []
+        blocks = []
+        for page_number, page in enumerate(pages, start=1):
+            for paragraph_number, block in enumerate(page, start=1):
+                anchor = SourceAnchor(
+                    id=new_id(),
+                    document_version_id=version_id,
+                    page_number=page_number,
+                    paragraph_number=paragraph_number,
+                    bounding_boxes=[block.bounding_box],
+                )
+                anchors.append(anchor)
+                blocks.append(
+                    {
+                        "source_anchor_id": anchor.id,
+                        "page_number": page_number,
+                        "paragraph_number": paragraph_number,
+                        "text": self.anonymizer.anonymize(block.text),
+                    }
+                )
+        return anchors, blocks
 
-        status = "ready" if anchors else "failed"
-        with self.session_factory.begin() as session:
+    def _process_pdf(self, version_id: str, path: Path) -> DocumentUploadResponse:
+        with self.session_factory() as session:
             document_repository = DocumentRepository(session)
-            if anchors:
-                document_repository.replace_source_anchors(version_id, anchors)
-            version = document_repository.update_version_status(version_id, status, len(pages) or None)
-            return DocumentUploadResponse(
-                document_id=version.document_id,
-                version_id=version.id,
-                version_number=version.version_number,
-                status=version.status,
-            )
+            try:
+                pages = parse_pdf(path)
+                anchors, blocks = self._anonymize(version_id, pages)
+                if anchors:
+                    document_repository.replace_source_anchors(version_id, anchors)
+
+                status = "ready" if anchors else "failed"
+                version = document_repository.update_version_status(
+                    version_id, status, len(pages) or None
+                )
+                response = DocumentUploadResponse(
+                    document_id=version.document_id,
+                    version_id=version.id,
+                    version_number=version.version_number,
+                    status=version.status,
+                )
+                if blocks:
+                    with self.object_store.save_anonymized(path, blocks):
+                        session.commit()
+                else:
+                    session.commit()
+                return response
+            except Exception:
+                session.rollback()
+                document_repository.update_version_status(version_id, "failed")
+                session.commit()
+                raise
