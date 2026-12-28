@@ -23,6 +23,7 @@ def upgrade() -> None:
         sa.Column("id", sa.Text(), primary_key=True),
         sa.Column("seminar_id", sa.Text(), sa.ForeignKey("seminars.id"), nullable=False),
         sa.Column("title", sa.Text(), nullable=False),
+        sa.Column("student_name", sa.Text()),
         sa.Column("created_at", sa.Text(), nullable=False),
         sa.Column("updated_at", sa.Text(), nullable=False),
         sa.UniqueConstraint("seminar_id", "id"),

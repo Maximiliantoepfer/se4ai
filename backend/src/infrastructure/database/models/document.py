@@ -11,5 +11,6 @@ class Document(Base):
     id: Mapped[str] = mapped_column(primary_key=True, default=new_id)
     seminar_id: Mapped[str] = mapped_column(ForeignKey("seminars.id"))
     title: Mapped[str]
+    student_name: Mapped[str | None]
     created_at: Mapped[str] = mapped_column(default=utc_now)
     updated_at: Mapped[str] = mapped_column(default=utc_now, onupdate=utc_now)

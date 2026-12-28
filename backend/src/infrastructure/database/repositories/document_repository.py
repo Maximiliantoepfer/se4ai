@@ -11,8 +11,8 @@ class DocumentRepository:
     def __init__(self, session: Session):
         self.session = session
 
-    def create(self, seminar_id: str, title: str) -> Document:
-        document = Document(seminar_id=seminar_id, title=title)
+    def create(self, seminar_id: str, title: str, student_name: str | None = None) -> Document:
+        document = Document(seminar_id=seminar_id, title=title, student_name=student_name)
         self.session.add(document)
         self.session.flush()
         return document
@@ -64,6 +64,14 @@ class DocumentRepository:
 
     def get_version(self, version_id: str) -> DocumentVersion | None:
         return self.session.get(DocumentVersion, version_id)
+
+    def get_student_name(self, version_id: str) -> str | None:
+        query = (
+            select(Document.student_name)
+            .join(DocumentVersion)
+            .where(DocumentVersion.id == version_id)
+        )
+        return self.session.scalar(query)
 
     def _versions_query(self, document_id: str):
         return (
