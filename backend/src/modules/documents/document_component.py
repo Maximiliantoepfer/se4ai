@@ -60,16 +60,16 @@ class DocumentComponent:
                 document_repository = DocumentRepository(session)
                 document = document_repository.create(seminar_id, title)
                 version_id = new_id()
-                key = f"{seminar_id}/{document.id}/{version_id}/original.pdf"
-                self.object_store.save(key, content)
                 version = document_repository.create_version(
-                    document.id,
+                    document,
                     version_id=version_id,
                     original_filename=original.name,
-                    storage_key=key,
+                    storage_key=f"{seminar_id}/{document.id}/{version_id}/original.pdf",
                     file_size=len(content),
                     file_hash=file_hash,
                 )
+                key = version.storage_key
+                self.object_store.save(key, content)
                 return DocumentUploadResponse(
                     document_id=document.id,
                     version_id=version.id,

@@ -16,6 +16,7 @@ def upgrade() -> None:
         sa.Column("semester", sa.Text(), nullable=False),
         sa.Column("created_at", sa.Text(), nullable=False),
         sa.Column("updated_at", sa.Text(), nullable=False),
+        sa.UniqueConstraint("name", "semester", name="uq_seminars_name_semester"),
     )
     op.create_table(
         "documents",
@@ -24,13 +25,14 @@ def upgrade() -> None:
         sa.Column("title", sa.Text(), nullable=False),
         sa.Column("created_at", sa.Text(), nullable=False),
         sa.Column("updated_at", sa.Text(), nullable=False),
+        sa.UniqueConstraint("seminar_id", "id"),
     )
-    op.create_index("ix_documents_seminar_id", "documents", ["seminar_id"])
 
     op.create_table(
         "document_versions",
         sa.Column("id", sa.Text(), primary_key=True),
-        sa.Column("document_id", sa.Text(), sa.ForeignKey("documents.id"), nullable=False),
+        sa.Column("seminar_id", sa.Text(), nullable=False),
+        sa.Column("document_id", sa.Text(), nullable=False),
         sa.Column("version_number", sa.Integer(), nullable=False),
         sa.Column("original_filename", sa.Text(), nullable=False),
         sa.Column("storage_key", sa.Text(), nullable=False),
@@ -40,6 +42,8 @@ def upgrade() -> None:
         sa.Column("status", sa.Text(), nullable=False),
         sa.Column("created_at", sa.Text(), nullable=False),
         sa.CheckConstraint("status IN ('uploaded', 'processing', 'ready', 'failed')"),
+        sa.ForeignKeyConstraint(["seminar_id", "document_id"], ["documents.seminar_id", "documents.id"]),
+        sa.UniqueConstraint("seminar_id", "file_hash"),
         sa.UniqueConstraint("document_id", "version_number"),
     )
     op.create_table(

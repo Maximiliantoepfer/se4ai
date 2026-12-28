@@ -3,6 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
 
+from ...core.exceptions import DuplicatePDF
 from ...modules.documents.document_component import DocumentTooLarge, InvalidPDF, SeminarNotFound
 from ...modules.documents.schemas import DocumentResponse, DocumentUploadResponse
 
@@ -17,7 +18,7 @@ def list_documents(request: Request, seminar_id: UUID) -> list[DocumentResponse]
         raise HTTPException(404, "Seminar nicht gefunden.") from exc
 
 
-@router.post("/documents", status_code=201, responses={404: {}, 413: {}, 415: {}})
+@router.post("/documents", status_code=201, responses={404: {}, 409: {}, 413: {}, 415: {}})
 def upload_document(
     request: Request,
     seminar_id: Annotated[UUID, Form()],
@@ -30,6 +31,8 @@ def upload_document(
         )
     except SeminarNotFound as exc:
         raise HTTPException(404, "Seminar nicht gefunden.") from exc
+    except DuplicatePDF as exc:
+        raise HTTPException(409, "Diese PDF ist in diesem Seminar bereits vorhanden.") from exc
     except DocumentTooLarge as exc:
         raise HTTPException(413, "Maximale Dateigröße von 20 MiB überschritten.") from exc
     except InvalidPDF as exc:

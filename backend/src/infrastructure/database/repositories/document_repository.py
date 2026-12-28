@@ -1,6 +1,9 @@
 from sqlalchemy import select
+from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
+from ....core.exceptions import DuplicatePDF
+from ..database import new_id
 from ..models import Document, DocumentVersion, SourceAnchor
 
 
@@ -23,7 +26,7 @@ class DocumentRepository:
 
     def create_version(
         self,
-        document_id: str,
+        document: Document,
         *,
         original_filename: str,
         storage_key: str,
@@ -31,18 +34,25 @@ class DocumentRepository:
         file_hash: str,
         version_id: str | None = None,
     ) -> DocumentVersion:
-        latest = self.get_latest_version(document_id)
-        version = DocumentVersion(
-            id=version_id,
-            document_id=document_id,
-            version_number=latest.version_number + 1 if latest else 1,
-            original_filename=original_filename,
-            storage_key=storage_key,
-            file_size=file_size,
-            file_hash=file_hash,
+        latest = self.get_latest_version(document.id)
+        statement = (
+            insert(DocumentVersion)
+            .values(
+                id=version_id or new_id(),
+                seminar_id=document.seminar_id,
+                document_id=document.id,
+                version_number=latest.version_number + 1 if latest else 1,
+                original_filename=original_filename,
+                storage_key=storage_key,
+                file_size=file_size,
+                file_hash=file_hash,
+            )
+            .on_conflict_do_nothing(index_elements=["seminar_id", "file_hash"])
+            .returning(DocumentVersion)
         )
-        self.session.add(version)
-        self.session.flush()
+        version = self.session.scalar(statement)
+        if version is None:
+            raise DuplicatePDF
         return version
 
     def get_version(self, version_id: str) -> DocumentVersion | None:
