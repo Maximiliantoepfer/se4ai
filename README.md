@@ -14,6 +14,11 @@ docker compose up --build
 - [Swagger UI](http://localhost:8000/docs) · [OpenAPI](http://localhost:8000/openapi.json) · [C4](docs/milestone02/C4/README.md)
 - Stoppen mit `docker compose down`
 
+## Entwicklung
+
+- [Backend](backend/README.md) · uv, Tests, Migrationen
+- [Frontend](frontend/README.md) · Vue.js, API
+
 ## KI-Profil wählen (optional)
 
 | Anbieter | Profil | Schlüsseldatei |
