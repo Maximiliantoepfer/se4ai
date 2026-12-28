@@ -1,0 +1,30 @@
+# Lokale Konfiguration und Zugangsdaten
+.env
+.env.*
+!.env.example
+!.env.*.example
+/secrets/*
+!/secrets/*.example
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+*.egg-info/
+.ruff_cache/
+
+# Lokale Daten
+/data/*
+!/data/.gitkeep
+*.sqlite*
+*.db
+
+# Frontend und Entwicklungsumgebung
+node_modules/
+dist/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
