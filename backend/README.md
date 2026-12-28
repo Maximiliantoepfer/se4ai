@@ -34,3 +34,9 @@ uv run alembic check
 ```
 
 - Gemeinsam committen · Modelle und Migration
+
+## API testen
+
+1. [Swagger UI](http://localhost:8000/docs) öffnen
+2. `POST /api/v1/seminars` · Seminar anlegen, `seminar_id` kopieren
+3. `POST /api/v1/documents` · `seminar_id` einfügen, Test-PDF bis 20 MiB hochladen
