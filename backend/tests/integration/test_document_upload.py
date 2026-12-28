@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
 from src.core.exceptions import DuplicatePDF
+from src.infrastructure.database.models import SourceAnchor
 from src.infrastructure.database.repositories.document_repository import DocumentRepository
 from src.infrastructure.database.repositories.seminar_repository import SeminarRepository
 from src.infrastructure.objectstore.object_store import ObjectStore
@@ -70,3 +71,29 @@ def test_upload_rollback(upload_setup, session, tmp_path):
 
     assert DocumentRepository(session).get_by_seminar(seminar_id) == []
     assert not list(tmp_path.rglob("*.pdf"))
+
+
+def test_download_document(upload_setup):
+    document_component, seminar_id = upload_setup
+    result = document_component.upload(seminar_id, BytesIO(PDF), "rag.pdf")
+
+    path, filename = document_component.download(str(result.document_id))
+
+    assert filename == "rag.pdf"
+    assert path.read_bytes() == PDF
+
+
+def test_delete_document(upload_setup, session, tmp_path):
+    document_component, seminar_id = upload_setup
+    result = document_component.upload(seminar_id, BytesIO(PDF), "rag.pdf")
+    document_id, version_id = str(result.document_id), str(result.version_id)
+    session.add(SourceAnchor(document_version_id=version_id, page_number=1, bounding_boxes=[]))
+    session.commit()
+
+    document_component.delete(document_id)
+
+    document_repository = DocumentRepository(session)
+    assert document_repository.get_by_id(document_id) is None
+    assert document_repository.get_version(version_id) is None
+    assert document_repository.get_source_anchors(version_id) == []
+    assert not (tmp_path / seminar_id / document_id).exists()
