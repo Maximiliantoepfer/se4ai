@@ -1,4 +1,4 @@
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
@@ -37,14 +37,18 @@ class DocumentRepository:
         file_hash: str,
         version_id: str | None = None,
     ) -> DocumentVersion:
-        latest = self.get_latest_version(document.id)
+        next_number = (
+            select(func.coalesce(func.max(DocumentVersion.version_number), 0) + 1)
+            .where(DocumentVersion.document_id == document.id)
+            .scalar_subquery()
+        )
         statement = (
             insert(DocumentVersion)
             .values(
                 id=version_id or new_id(),
                 seminar_id=document.seminar_id,
                 document_id=document.id,
-                version_number=latest.version_number + 1 if latest else 1,
+                version_number=next_number,
                 original_filename=original_filename,
                 storage_key=storage_key,
                 file_size=file_size,
@@ -61,14 +65,18 @@ class DocumentRepository:
     def get_version(self, version_id: str) -> DocumentVersion | None:
         return self.session.get(DocumentVersion, version_id)
 
-    def get_latest_version(self, document_id: str) -> DocumentVersion | None:
-        query = (
+    def _versions_query(self, document_id: str):
+        return (
             select(DocumentVersion)
             .where(DocumentVersion.document_id == document_id)
             .order_by(DocumentVersion.version_number.desc())
-            .limit(1)
         )
-        return self.session.scalar(query)
+
+    def get_versions(self, document_id: str) -> list[DocumentVersion]:
+        return list(self.session.scalars(self._versions_query(document_id)))
+
+    def get_latest_version(self, document_id: str) -> DocumentVersion | None:
+        return self.session.scalar(self._versions_query(document_id).limit(1))
 
     def update_version_status(
         self, version_id: str, status: str, page_count: int | None = None
