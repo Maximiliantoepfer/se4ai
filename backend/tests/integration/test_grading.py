@@ -149,3 +149,36 @@ def test_rejects_invalid_rating(submitted, points, indices):
     )
     with pytest.raises(GradingUnavailable):
         grading.generate_assessment(data["id"])
+
+
+def test_generate_persists_and_reuses_assessment(draft, submitted):
+    client, _, _ = draft
+    grading, data, blocks = submitted
+    url = f"/api/v1/assessments/{data['id']}"
+    generate = grading.llm_component.generate_structured
+    generate.return_value = CriterionRating(points=7, reasoning="Belegt", block_indices=[5])
+
+    result = client.post(f"{url}/generate").json()
+    assert result["status"] == "completed" and result["completed_at"]
+    assert result["ai_provider"] == "test" and result["ai_model"] == "test-model"
+    assert result["prompt_version"] == "v1"
+    item = result["items"][0]
+    assert item["ai_points"] == 7 and item["ai_reasoning"] == "Belegt"
+    assert item["ai_sources"] == [blocks[5].model_dump(mode="json")]
+    assert client.get(url).json() == result
+    assert client.post(f"{url}/generate").json() == result
+    assert generate.call_count == len(data["items"])
+
+
+def test_retry_after_failed_generation(draft, submitted):
+    client, _, _ = draft
+    grading, data, _ = submitted
+    url = f"/api/v1/assessments/{data['id']}"
+    rating = CriterionRating(points=6, reasoning="Belegt", block_indices=[0])
+    grading.llm_component.generate_structured.side_effect = [rating, RuntimeError(), rating, rating]
+
+    assert client.post(f"{url}/generate").status_code == 503
+    result = client.get(url).json()
+    assert result["status"] == "submitted" and result["completed_at"] is None
+    assert all(item["ai_points"] is None for item in result["items"])
+    assert client.post(f"{url}/generate").json()["status"] == "completed"
