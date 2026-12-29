@@ -1,4 +1,4 @@
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
@@ -100,6 +100,15 @@ class DocumentRepository:
 
     def update_index_status(self, version_id: str, status: str) -> None:
         self.session.get_one(DocumentVersion, version_id).index_status = status
+
+    def invalidate_indexes(self, document_id: str) -> list[str]:
+        statement = (
+            update(DocumentVersion)
+            .where(DocumentVersion.document_id == document_id)
+            .values(index_status="not_indexed")
+            .returning(DocumentVersion.id)
+        )
+        return list(self.session.scalars(statement))
 
     def create_source_anchors(self, anchors: list[SourceAnchor]) -> None:
         self.session.add_all(anchors)

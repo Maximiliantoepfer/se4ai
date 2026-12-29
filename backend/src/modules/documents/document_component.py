@@ -3,6 +3,7 @@ from hashlib import sha256
 from pathlib import Path, PureWindowsPath
 from typing import BinaryIO
 
+from pydantic import MISSING
 from sqlalchemy.orm import sessionmaker
 
 from ...core.exceptions import RandnotizError
@@ -15,8 +16,10 @@ from ..rag.rag_component import RAGComponent
 from .anonymizer import Anonymizer
 from .pdf_parser import TextBlock, parse_pdf
 from .schemas import (
+    DocumentDetailResponse,
     DocumentResponse,
     DocumentSearchResult,
+    DocumentUpdateRequest,
     DocumentUploadResponse,
     DocumentVersionResponse,
     SourceAnchorResponse,
@@ -65,6 +68,34 @@ class DocumentComponent:
 
             documents = DocumentRepository(session).get_by_seminar(seminar_id)
             return [DocumentResponse.model_validate(document) for document in documents]
+
+    def get_by_id(self, document_id: str) -> DocumentDetailResponse:
+        with self.session_factory() as session:
+            document = DocumentRepository(session).get_by_id(document_id)
+            if document is None:
+                raise DocumentNotFound
+            return DocumentDetailResponse.model_validate(document)
+
+    def update(self, document_id: str, data: DocumentUpdateRequest) -> DocumentDetailResponse:
+        version_ids = []
+        with self.session_factory.begin() as session:
+            repository = DocumentRepository(session)
+            document = repository.get_by_id(document_id)
+            if document is None:
+                raise DocumentNotFound
+
+            if data.title is not MISSING:
+                document.title = data.title
+            if data.student_name is not MISSING and data.student_name != document.student_name:
+                document.student_name = data.student_name
+                if data.student_name is not None:
+                    version_ids = repository.invalidate_indexes(document_id)
+            session.flush()
+            result = DocumentDetailResponse.model_validate(document)
+
+        for version_id in version_ids:
+            self.process_version(document_id, version_id)
+        return result
 
     def get_versions(self, document_id: str) -> list[DocumentVersionResponse]:
         with self.session_factory() as session:

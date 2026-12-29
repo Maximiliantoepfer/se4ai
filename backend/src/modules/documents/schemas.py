@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import MISSING, BaseModel, ConfigDict, Field
 
 
 class DocumentResponse(BaseModel):
@@ -10,6 +10,24 @@ class DocumentResponse(BaseModel):
     id: UUID
     seminar_id: UUID
     title: str
+
+
+class DocumentDetailResponse(DocumentResponse):
+    student_name: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class DocumentUpdateRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    title: str | MISSING = Field(default=MISSING, min_length=1)
+    student_name: str | None | MISSING = Field(
+        default=MISSING,
+        min_length=1,
+        description="Ein neuer Name löst die Verarbeitung aller Versionen aus. "
+        "`null` entfernt den Namen und erhält die bisherige Anonymisierung.",
+    )
 
 
 class DocumentUploadResponse(BaseModel):
