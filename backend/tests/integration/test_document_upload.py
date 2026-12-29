@@ -113,6 +113,21 @@ def test_name_correction_reindexes_all_versions(upload_setup):
         assert any("<STUDENT>" in hit.text for hit in hits)
 
 
+def test_name_correction_continues_after_missing_pdf(upload_setup):
+    documents, seminar_id = upload_setup
+    first = documents.upload(seminar_id, BytesIO(PDF), "rag.pdf")
+    document_id = str(first.document_id)
+    second = documents.upload_version(document_id, BytesIO(PDF + b"\n"), "v2.pdf")
+    documents.download(document_id, str(first.version_id))[0].unlink()
+
+    documents.update(document_id, DocumentUpdateRequest(student_name="Grundlagen"))
+
+    versions = {v.id: v for v in documents.get_versions(document_id)}
+    assert versions[first.version_id].status == "failed"
+    hits = documents.search(document_id, str(second.version_id), "Fazit", 5)
+    assert any("<STUDENT>" in hit.text for hit in hits)
+
+
 def test_pdf_source_anchors(upload_setup, session):
     document_component, seminar_id = upload_setup
     result = document_component.upload(seminar_id, BytesIO(PDF), "rag.pdf")
