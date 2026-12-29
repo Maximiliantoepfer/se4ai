@@ -23,9 +23,11 @@ app.state.llm_component = LLMComponent(settings)
 app.state.vector_store = VectorStore(settings)
 app.state.rag_component = RAGComponent(app.state.llm_component, app.state.vector_store)
 app.state.seminar_component = SeminarComponent(app.state.session_factory)
-app.state.grading_component = GradingComponent(app.state.session_factory)
 app.state.document_component = DocumentComponent(
     app.state.session_factory, ObjectStore(), Anonymizer(), app.state.rag_component
+)
+app.state.grading_component = GradingComponent(
+    app.state.session_factory, app.state.document_component, app.state.llm_component
 )
 
 app.include_router(seminar_controller.router, prefix="/api/v1")

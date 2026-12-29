@@ -3,6 +3,8 @@ from uuid import UUID
 
 from pydantic import MISSING, BaseModel, ConfigDict, Field, StrictInt, computed_field
 
+from ..documents.schemas import AnonymizedBlock
+
 
 class AssessmentCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -22,6 +24,34 @@ class AssessmentUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     items: list[AssessmentItemUpdate] = Field(min_length=1)
+
+
+class Finding(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+
+    text: str = Field(min_length=1)
+    block_indices: list[int] = Field(min_length=1)
+
+
+class CriterionSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    findings: list[Finding]
+
+
+class CriterionRating(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+
+    points: int | None
+    reasoning: str = Field(min_length=1)
+    block_indices: list[int]
+
+
+class GeneratedAssessmentItem(BaseModel):
+    criterion_id: UUID
+    points: int | None
+    reasoning: str
+    sources: list[AnonymizedBlock]
 
 
 class AssessmentItemResponse(BaseModel):

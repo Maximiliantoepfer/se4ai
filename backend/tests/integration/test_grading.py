@@ -1,3 +1,5 @@
+from unittest.mock import Mock
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -28,7 +30,7 @@ def draft(session):
 
     app = FastAPI()
     app.include_router(router, prefix="/api/v1")
-    app.state.grading_component = GradingComponent(sessionmaker(session.get_bind()))
+    app.state.grading_component = GradingComponent(sessionmaker(session.get_bind()), Mock(), Mock())
     path = f"/api/v1/documents/{document.id}/versions/{version.id}/assessments"
     with TestClient(app) as client:
         response = client.post(path, json={"catalog_id": catalog.id})
