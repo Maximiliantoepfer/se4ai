@@ -37,6 +37,12 @@ uv run alembic check
 
 ## API testen
 
-1. [Swagger UI](http://localhost:8000/docs) öffnen
-2. `POST /api/v1/seminars` · Seminar anlegen, `seminar_id` kopieren
-3. `POST /api/v1/seminars/{seminar_id}/documents` · `file` · Test-PDF bis 20 MiB
+- [Swagger UI](http://localhost:8000/docs) · Postman `{{baseUrl}}` = `http://localhost:8000/api/v1`
+- JSON · Body → raw → JSON · Datei-Upload · Body → form-data
+
+| API-Beispiele | Postman-Variablen aus der Antwort |
+| --- | --- |
+| [Seminare](../docs/api/seminars.md) | `seminar_id` → `{{seminarId}}` |
+| [Dokumente & Versionen](../docs/api/documents.md) | `document_id` → `{{documentId}}` · `version_id` → `{{versionId}}` |
+| [Retrieval](../docs/api/retrieval.md) | `{{documentId}}` und `{{versionId}}` aus dem PDF-Upload |
+| [Kriterienkataloge](../docs/api/evaluation_catalogs.md) | `id` → `{{catalogId}}` |
