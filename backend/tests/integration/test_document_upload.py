@@ -14,7 +14,11 @@ from src.infrastructure.database.repositories.document_repository import Documen
 from src.infrastructure.database.repositories.seminar_repository import SeminarRepository
 from src.infrastructure.llm.llm_component import LLMComponent
 from src.infrastructure.objectstore.object_store import ObjectStore
-from src.modules.documents.document_component import DocumentComponent, DocumentNotFound
+from src.modules.documents.document_component import (
+    DocumentComponent,
+    DocumentNotFound,
+    IndexNotReady,
+)
 from src.modules.rag.rag_component import RAGComponent
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
@@ -79,6 +83,26 @@ def test_pdf_source_anchors(upload_setup, session):
     assert repository.get_version(version_id).page_count == 2
     assert [(a.page_number, a.paragraph_number) for a in anchors] == [(1, 1), (1, 2), (2, 1)]
     assert anchors[0].bounding_boxes[0] == pytest.approx([30, 37.312, 119.792, 53.312])
+
+
+def test_search_version(upload_setup, session, llm):
+    documents, seminar_id = upload_setup
+    result = documents.upload(seminar_id, BytesIO(PDF), "rag.pdf", student_name="Max Muster")
+    document_id, version_id = str(result.document_id), str(result.version_id)
+    repository = DocumentRepository(session)
+
+    hits = documents.search(document_id, version_id, "Max Muster", 5)
+    llm.embed.assert_called_with(["<STUDENT>"])
+    ids = [a.id for a in repository.get_source_anchors(version_id)]
+    assert {hit.chunk_index: [str(a.id) for a in hit.source_anchors] for hit in hits} == {
+        0: ids[:2],
+        1: ids[2:],
+    }
+
+    repository.update_index_status(version_id, "not_indexed")
+    session.commit()
+    with pytest.raises(IndexNotReady):
+        documents.search(document_id, version_id, "Fazit", 5)
 
 
 def test_reprocess_version(upload_setup, session, tmp_path, store):

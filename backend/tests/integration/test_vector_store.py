@@ -21,6 +21,22 @@ def test_replace_version(store):
     }
 
 
+def test_search_filters_before_ranking(store):
+    chunks = [
+        (Chunk("A", ["a"]), [0.0, 1.0]),
+        (Chunk("B", ["b"]), [1.0, 1.0]),
+        (Chunk("C", ["c"]), [-1.0, 0.0]),
+    ]
+    store.replace_version("s", "d", "v1", chunks)
+    store.replace_version("s", "d", "v2", [(Chunk("D", ["d"]), [1.0, 0.0])])
+
+    hits = store.search("s", "d", "v1", [1.0, 0.0], 2)
+    assert [hit["text"] for hit in hits] == ["B", "A"]
+    assert hits[0]["score"] > hits[1]["score"]
+    assert not store.search("other", "d", "v1", [1.0, 0.0], 2)
+    assert not store.search("s", "other", "v1", [1.0, 0.0], 2)
+
+
 def test_delete_version_and_document(store):
     embeddings = [(Chunk("Text", ["a"]), [1.0, 0.0])]
     for version_id in ("v1", "v2", "v3"):
