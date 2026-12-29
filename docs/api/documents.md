@@ -70,5 +70,6 @@ DELETE {{baseUrl}}/documents/{{documentId}}/versions/{{versionId}}
 DELETE {{baseUrl}}/documents/{{documentId}}
 ```
 
+- Löschschutz ab Bewertungsentwurf · `409` für die betroffene Version und das gesamte Dokument
 - Einzelversion · `409` bei aktiver oder letzter Version sowie während Verarbeitung oder Indexierung
 - Dokument · alle Versionen inklusive PDFs, Quellenankern und Vektoren
