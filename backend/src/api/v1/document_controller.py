@@ -5,15 +5,18 @@ from uuid import UUID
 from fastapi import APIRouter, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 
-from ...core.exceptions import DuplicatePDF
+from ...core.exceptions import DuplicatePDF, SearchUnavailable
 from ...modules.documents.document_component import (
     DocumentNotFound,
     DocumentTooLarge,
+    IndexNotReady,
     InvalidPDF,
     SeminarNotFound,
 )
 from ...modules.documents.schemas import (
     DocumentResponse,
+    DocumentSearchRequest,
+    DocumentSearchResult,
     DocumentUploadResponse,
     DocumentVersionResponse,
 )
@@ -72,6 +75,26 @@ def process_version(request: Request, document_id: UUID, version_id: UUID) -> Do
         return request.app.state.document_component.process_version(str(document_id), str(version_id))
     except DocumentNotFound as exc:
         raise HTTPException(404, "Dokumentversion oder PDF nicht gefunden.") from exc
+
+
+@router.post(
+    "/documents/{document_id}/versions/{version_id}/search",
+    responses={404: {}, 409: {}, 503: {}},
+)
+def search_version(
+    request: Request, document_id: UUID, version_id: UUID, data: DocumentSearchRequest
+) -> list[DocumentSearchResult]:
+    """Durchsucht eine PDF-Version und liefert die ähnlichsten Textstellen mit Quellenankern."""
+    try:
+        return request.app.state.document_component.search(
+            str(document_id), str(version_id), data.query, data.limit
+        )
+    except DocumentNotFound as exc:
+        raise HTTPException(404, "Dokumentversion nicht gefunden.") from exc
+    except IndexNotReady as exc:
+        raise HTTPException(409, "Kein aktueller Suchindex für diese Dokumentversion.") from exc
+    except SearchUnavailable as exc:
+        raise HTTPException(503, "Embedding-Dienst oder Vektorspeicher nicht verfügbar.") from exc
 
 
 @contextmanager

@@ -109,10 +109,14 @@ class DocumentRepository:
         self.session.execute(delete(SourceAnchor).where(SourceAnchor.document_version_id == version_id))
         self.create_source_anchors(anchors)
 
-    def get_source_anchors(self, version_id: str) -> list[SourceAnchor]:
+    def get_source_anchors(
+        self, version_id: str, anchor_ids: set[str] | None = None
+    ) -> list[SourceAnchor]:
         query = (
             select(SourceAnchor)
             .where(SourceAnchor.document_version_id == version_id)
             .order_by(SourceAnchor.page_number, SourceAnchor.paragraph_number)
         )
+        if anchor_ids is not None:
+            query = query.where(SourceAnchor.id.in_(anchor_ids))
         return list(self.session.scalars(query))

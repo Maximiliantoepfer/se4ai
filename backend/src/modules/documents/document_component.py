@@ -14,7 +14,13 @@ from ...infrastructure.objectstore.object_store import ObjectStore
 from ..rag.rag_component import RAGComponent
 from .anonymizer import Anonymizer
 from .pdf_parser import TextBlock, parse_pdf
-from .schemas import DocumentResponse, DocumentUploadResponse, DocumentVersionResponse
+from .schemas import (
+    DocumentResponse,
+    DocumentSearchResult,
+    DocumentUploadResponse,
+    DocumentVersionResponse,
+    SourceAnchorResponse,
+)
 
 MAX_PDF_SIZE = 20 * 1024 * 1024
 
@@ -32,6 +38,10 @@ class SeminarNotFound(RandnotizError):
 
 
 class DocumentNotFound(RandnotizError):
+    pass
+
+
+class IndexNotReady(RandnotizError):
     pass
 
 
@@ -64,6 +74,41 @@ class DocumentComponent:
 
             versions = document_repository.get_versions(document_id)
             return [DocumentVersionResponse.model_validate(version) for version in versions]
+
+    def search(
+        self, document_id: str, version_id: str, query: str, limit: int
+    ) -> list[DocumentSearchResult]:
+        with self.session_factory() as session:
+            repository = DocumentRepository(session)
+            version = repository.get_version(version_id)
+            if version is None or version.document_id != document_id:
+                raise DocumentNotFound
+            if version.status != "ready" or version.index_status != "indexed":
+                raise IndexNotReady
+            seminar_id = version.seminar_id
+            student_name = repository.get_student_name(version_id)
+
+        query = self.anonymizer.anonymize(query, student_name)
+        hits = self.rag_component.retrieve(seminar_id, document_id, version_id, query, limit)
+        if not hits or any(not hit.get("source_anchor_ids") for hit in hits):
+            raise IndexNotReady
+
+        anchor_ids = {anchor_id for hit in hits for anchor_id in hit["source_anchor_ids"]}
+        with self.session_factory() as session:
+            anchors = DocumentRepository(session).get_source_anchors(version_id, anchor_ids)
+            sources = {a.id: SourceAnchorResponse.model_validate(a) for a in anchors}
+        if sources.keys() != anchor_ids:
+            raise IndexNotReady
+
+        return [
+            DocumentSearchResult(
+                chunk_index=hit["chunk_index"],
+                text=hit["text"],
+                score=hit["score"],
+                source_anchors=[sources[anchor_id] for anchor_id in hit["source_anchor_ids"]],
+            )
+            for hit in hits
+        ]
 
     def download(self, document_id: str, version_id: str | None = None) -> tuple[Path, str]:
         with self.session_factory() as session:
