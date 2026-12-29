@@ -111,7 +111,8 @@ def test_generate_assessment(submitted):
         CriterionRating(points=8, reasoning="Gut begründet", block_indices=[5]),
         CriterionRating(points=None, reasoning="Belege fehlen", block_indices=[]),
     ]
-    first, second = grading.generate_assessment(data["id"]).items
+    result = grading.generate_assessment(data["id"])
+    first, second = result.items
     load = grading.document_component.get_anonymized_blocks
     assert load.call_count == 1 and load.call_args.args[1] == data["document_version_id"]
     for call in generate.call_args_list:
@@ -121,6 +122,8 @@ def test_generate_assessment(submitted):
     assert str(first.criterion_id) == data["items"][0]["criterion_id"]
     assert first.ai_points == 8 and first.ai_sources == [blocks[5]]
     assert second.ai_points is None and second.ai_sources == []
+    assert first.point_difference == 3 and second.point_difference is None
+    assert result.ai_total_points is None and result.total_point_difference is None
 
 
 def test_recursive_summary_preserves_sources(submitted):
@@ -156,15 +159,20 @@ def test_generate_persists_and_reuses_assessment(draft, submitted):
     grading, data, blocks = submitted
     url = f"/api/v1/assessments/{data['id']}"
     generate = grading.llm_component.generate_structured
-    generate.return_value = CriterionRating(points=7, reasoning="Belegt", block_indices=[5])
+    generate.side_effect = [
+        CriterionRating(points=5, reasoning="Belegt", block_indices=[5]),
+        CriterionRating(points=0, reasoning="Kriterium nicht erfüllt", block_indices=[0]),
+    ]
 
     result = client.post(f"{url}/generate").json()
     assert result["status"] == "completed" and result["completed_at"]
     assert result["ai_provider"] == "test" and result["ai_model"] == "test-model"
     assert result["prompt_version"] == "v1"
     item = result["items"][0]
-    assert item["ai_points"] == 7 and item["ai_reasoning"] == "Belegt"
+    assert item["ai_points"] == 5 and item["ai_reasoning"] == "Belegt"
     assert item["ai_sources"] == [blocks[5].model_dump(mode="json")]
+    assert [i["point_difference"] for i in result["items"]] == [0, -5]
+    assert result["ai_total_points"] == 5 and result["total_point_difference"] == -5
     assert client.get(url).json() == result
     assert client.post(f"{url}/generate").json() == result
     assert generate.call_count == len(data["items"])
