@@ -5,10 +5,13 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from sqlalchemy import event
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
+from src.api.v1.document_controller import router
 from src.core.exceptions import DuplicatePDF
 from src.infrastructure.database.repositories.document_repository import DocumentRepository
 from src.infrastructure.database.repositories.seminar_repository import SeminarRepository
@@ -19,6 +22,7 @@ from src.modules.documents.document_component import (
     DocumentNotFound,
     IndexNotReady,
 )
+from src.modules.documents.schemas import DocumentUpdateRequest
 from src.modules.rag.rag_component import RAGComponent
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
@@ -71,6 +75,42 @@ def test_upload_document(upload_setup, session, tmp_path, llm):
         "kind": "heading",
         "text": "Grundlagen",
     }
+
+
+def test_document_metadata(upload_setup, llm):
+    documents, seminar_id = upload_setup
+    result = documents.upload(seminar_id, BytesIO(PDF), "rag.pdf", student_name="Grundlagen")
+    path = documents.download(str(result.document_id))[0].with_name("anonymized.json")
+    original = path.read_bytes()
+    llm.embed.reset_mock()
+
+    app = FastAPI()
+    app.include_router(router, prefix="/api/v1")
+    app.state.document_component = documents
+    url = f"/api/v1/documents/{result.document_id}"
+    with TestClient(app) as client:
+        assert client.get(url).json()["title"] == "rag"
+        assert client.patch(url, json={"title": " "}).status_code == 422
+        assert client.patch(url, json={"title": " Neu "}).json()["student_name"] == "Grundlagen"
+        assert client.patch(url, json={"student_name": None}).status_code == 200
+        details = client.get(url).json()
+        assert details["title"] == "Neu"
+        assert details["student_name"] is None
+    assert path.read_bytes() == original
+    llm.embed.assert_not_called()
+
+
+def test_name_correction_reindexes_all_versions(upload_setup):
+    documents, seminar_id = upload_setup
+    first = documents.upload(seminar_id, BytesIO(PDF), "rag.pdf", student_name="Grundlage")
+    document_id = str(first.document_id)
+    second = documents.upload_version(document_id, BytesIO(PDF + b"\n"), "v2.pdf")
+
+    documents.update(document_id, DocumentUpdateRequest(student_name="Grundlagen"))
+
+    for version in (first, second):
+        hits = documents.search(document_id, str(version.version_id), "Fazit", 5)
+        assert any("<STUDENT>" in hit.text for hit in hits)
 
 
 def test_pdf_source_anchors(upload_setup, session):
