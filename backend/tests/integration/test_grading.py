@@ -12,7 +12,7 @@ from src.infrastructure.database.repositories.document_repository import Documen
 from src.infrastructure.database.repositories.seminar_repository import SeminarRepository
 from src.infrastructure.llm.llm_component import ContextWindowExceeded
 from src.modules.documents.schemas import AnonymizedBlock, SourceAnchorResponse
-from src.modules.grading.grading_component import GradingComponent, GradingConflict
+from src.modules.grading.grading_component import GradingComponent, GradingUnavailable
 from src.modules.grading.schemas import CriterionRating, CriterionSummary, Finding
 
 
@@ -35,7 +35,8 @@ def draft(session):
 
     app = FastAPI()
     app.include_router(router, prefix="/api/v1")
-    app.state.grading_component = GradingComponent(sessionmaker(session.get_bind()), Mock(), Mock())
+    llm = Mock(provider="test", llm_model="test-model", can_generate=True)
+    app.state.grading_component = GradingComponent(sessionmaker(session.get_bind()), Mock(), llm)
     path = f"/api/v1/documents/{document.id}/versions/{version.id}/assessments"
     with TestClient(app) as client:
         response = client.post(path, json={"catalog_id": catalog.id})
@@ -68,8 +69,7 @@ def test_submit_assessment(draft):
 def test_rejects_invalid_or_locked_assessment(draft):
     client, _, data = draft
     url = f"/api/v1/assessments/{data['id']}"
-    with pytest.raises(GradingConflict):
-        client.app.state.grading_component.generate_assessment(data["id"])
+    assert client.post(f"{url}/generate").status_code == 409
     items = [{"criterion_id": i["criterion_id"], "reviewer_points": 5} for i in data["items"]]
     items[-1]["reviewer_points"] = 11
     assert client.patch(url, json={"items": items}).status_code == 422
@@ -84,7 +84,10 @@ def test_rejects_invalid_or_locked_assessment(draft):
 def submitted(draft):
     client, _, data = draft
     url = f"/api/v1/assessments/{data['id']}"
-    items = [dict(item, reviewer_points=5, reviewer_comment="Nur intern") for item in data["items"]]
+    items = [
+        {"criterion_id": item["criterion_id"], "reviewer_points": 5, "reviewer_comment": "Nur intern"}
+        for item in data["items"]
+    ]
     client.patch(url, json={"items": items})
     assert client.post(f"{url}/submit").status_code == 200
     grading = client.app.state.grading_component
@@ -108,7 +111,7 @@ def test_generate_assessment(submitted):
         CriterionRating(points=8, reasoning="Gut begründet", block_indices=[5]),
         CriterionRating(points=None, reasoning="Belege fehlen", block_indices=[]),
     ]
-    first, second = grading.generate_assessment(data["id"])
+    first, second = grading.generate_assessment(data["id"]).items
     load = grading.document_component.get_anonymized_blocks
     assert load.call_count == 1 and load.call_args.args[1] == data["document_version_id"]
     for call in generate.call_args_list:
@@ -116,8 +119,8 @@ def test_generate_assessment(submitted):
         assert "Nur intern" not in prompt
         assert [b["text"] for b in json.loads(prompt)["blocks"]] == [b.text for b in blocks]
     assert str(first.criterion_id) == data["items"][0]["criterion_id"]
-    assert first.points == 8 and first.sources == [blocks[5]]
-    assert second.points is None and second.sources == []
+    assert first.ai_points == 8 and first.ai_sources == [blocks[5]]
+    assert second.ai_points is None and second.ai_sources == []
 
 
 def test_recursive_summary_preserves_sources(submitted):
@@ -134,8 +137,8 @@ def test_recursive_summary_preserves_sources(submitted):
         return CriterionRating(points=6, reasoning="Belegt", block_indices=[0, 1])
 
     grading.llm_component.generate_structured.side_effect = generate
-    first, _ = grading.generate_assessment(data["id"])
-    assert first.sources == blocks[:2]
+    first, _ = grading.generate_assessment(data["id"]).items
+    assert first.ai_sources == blocks[:2]
 
 
 @pytest.mark.parametrize("points, indices", [(9, [0]), (5, [0, 99]), (0, []), (None, [1])])
@@ -144,5 +147,5 @@ def test_rejects_invalid_rating(submitted, points, indices):
     grading.llm_component.generate_structured.return_value = CriterionRating(
         points=points, reasoning="Bewertung", block_indices=indices
     )
-    with pytest.raises(ValueError):
+    with pytest.raises(GradingUnavailable):
         grading.generate_assessment(data["id"])

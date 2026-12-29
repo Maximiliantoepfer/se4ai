@@ -8,6 +8,7 @@ from ...modules.grading.grading_component import (
     GradingComponent,
     GradingConflict,
     GradingNotFound,
+    GradingUnavailable,
     InvalidAssessment,
 )
 from ...modules.grading.schemas import (
@@ -32,6 +33,8 @@ def _grading(request: Request) -> Iterator[GradingComponent]:
         raise HTTPException(409, str(exc)) from exc
     except InvalidAssessment as exc:
         raise HTTPException(422, str(exc)) from exc
+    except GradingUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
 
 
 @router.post(ASSESSMENTS, status_code=201, responses={404: {}, 409: {}})
@@ -66,3 +69,9 @@ def update_assessment(
 def submit_assessment(request: Request, assessment_id: UUID) -> AssessmentDetailResponse:
     with _grading(request) as grading:
         return grading.submit(str(assessment_id))
+
+
+@router.post(ASSESSMENT + "/generate", responses={404: {}, 409: {}, 503: {}})
+def generate_assessment(request: Request, assessment_id: UUID) -> AssessmentDetailResponse:
+    with _grading(request) as grading:
+        return grading.generate_assessment(str(assessment_id))

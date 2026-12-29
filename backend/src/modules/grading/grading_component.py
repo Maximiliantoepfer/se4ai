@@ -1,5 +1,7 @@
 import json
+from threading import Lock
 
+from openai import OpenAIError
 from pydantic import MISSING
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -10,7 +12,7 @@ from ...infrastructure.database.repositories.document_repository import Document
 from ...infrastructure.database.repositories.grading_repository import GradingRepository
 from ...infrastructure.database.repositories.seminar_repository import SeminarRepository
 from ...infrastructure.llm.llm_component import ContextWindowExceeded, LLMComponent
-from ..documents.document_component import DocumentComponent
+from ..documents.document_component import DocumentComponent, DocumentNotFound, VersionUnavailable
 from ..documents.schemas import AnonymizedBlock
 from .schemas import (
     AssessmentDetailResponse,
@@ -43,6 +45,10 @@ class GradingConflict(RandnotizError):
 
 
 class InvalidAssessment(RandnotizError):
+    pass
+
+
+class GradingUnavailable(RandnotizError):
     pass
 
 
@@ -91,6 +97,8 @@ class GradingComponent:
         self.session_factory = session_factory
         self.document_component = document_component
         self.llm_component = llm_component
+        self._lock = Lock()
+        self._generating: set[str] = set()
 
     def create(self, document_id: str, version_id: str, catalog_id: str) -> AssessmentDetailResponse:
         with self.session_factory.begin() as session:
@@ -147,16 +155,54 @@ class GradingComponent:
             assessment.submitted_at = utc_now()
             return AssessmentDetailResponse.model_validate(assessment)
 
-    def generate_assessment(self, assessment_id: str) -> list[GeneratedAssessmentItem]:
+    def generate_assessment(self, assessment_id: str) -> AssessmentDetailResponse:
+        with self._lock:
+            if assessment_id in self._generating:
+                raise GradingConflict("Die KI-Bewertung läuft bereits.")
+            self._generating.add(assessment_id)
+        try:
+            return self._generate_and_save(assessment_id)
+        finally:
+            with self._lock:
+                self._generating.remove(assessment_id)
+
+    def _generate_and_save(self, assessment_id: str) -> AssessmentDetailResponse:
         with self.session_factory() as session:
             assessment = _assessment(session, assessment_id)
+            if assessment.status == "completed":
+                return AssessmentDetailResponse.model_validate(assessment)
             if assessment.status != "submitted":
                 raise GradingConflict("Die Eigenbewertung muss bestätigt sein.")
             version = DocumentRepository(session).get_version(assessment.document_version_id)
             criteria = SeminarRepository(session).get_catalog(assessment.catalog_id).criteria
 
-        blocks = self.document_component.get_anonymized_blocks(version.document_id, version.id)
-        return [self._grade_criterion(blocks, criterion) for criterion in criteria]
+        llm = self.llm_component
+        if not llm.can_generate or not llm.provider:
+            raise GradingUnavailable("Die KI-Bewertung ist nicht konfiguriert.")
+
+        try:
+            blocks = self.document_component.get_anonymized_blocks(version.document_id, version.id)
+        except (DocumentNotFound, VersionUnavailable) as exc:
+            raise GradingConflict("Die Dokumentversion ist nicht verfügbar.") from exc
+
+        try:
+            results = [self._grade_criterion(blocks, c).model_dump(mode="json") for c in criteria]
+        except (OpenAIError, RuntimeError, ValueError) as exc:
+            raise GradingUnavailable("Die KI-Bewertung ist fehlgeschlagen.") from exc
+
+        with self.session_factory.begin() as session:
+            repository = GradingRepository(session)
+            repository.begin_write()
+            assessment = _assessment(session, assessment_id)
+            if assessment.status == "submitted":
+                repository.complete(
+                    assessment,
+                    results,
+                    provider=llm.provider,
+                    model=llm.llm_model,
+                    prompt_version=PROMPT_VERSION,
+                )
+            return AssessmentDetailResponse.model_validate(assessment)
 
     def _grade_criterion(
         self, blocks: list[AnonymizedBlock], criterion: EvaluationCriterion

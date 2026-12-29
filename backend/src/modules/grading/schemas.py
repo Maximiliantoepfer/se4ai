@@ -60,6 +60,9 @@ class AssessmentItemResponse(BaseModel):
     criterion_id: UUID
     reviewer_points: int | None
     reviewer_comment: str | None
+    ai_points: int | None
+    ai_reasoning: str | None
+    ai_sources: list[AnonymizedBlock] | None
 
 
 class AssessmentResponse(BaseModel):
@@ -71,9 +74,13 @@ class AssessmentResponse(BaseModel):
     status: str
     created_at: datetime
     submitted_at: datetime | None
+    completed_at: datetime | None
 
 
 class AssessmentDetailResponse(AssessmentResponse):
+    ai_provider: str | None
+    ai_model: str | None
+    prompt_version: str | None
     items: list[AssessmentItemResponse]
 
     @computed_field
