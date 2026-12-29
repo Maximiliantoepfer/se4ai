@@ -347,7 +347,7 @@ def test_assessment_protects_version_and_document(upload_setup, session):
     documents, seminar_id = upload_setup
     first = documents.upload(seminar_id, BytesIO(PDF), "v1.pdf")
     document_id, version_id = str(first.document_id), str(first.version_id)
-    documents.upload_version(document_id, BytesIO(PDF + b"\n"), "v2.pdf")
+    second = documents.upload_version(document_id, BytesIO(PDF + b"\n"), "v2.pdf")
     catalog = SeminarRepository(session).create_catalog(seminar_id, "A", load_default_catalog())
     version = DocumentRepository(session).get_version(version_id)
     GradingRepository(session).create(version, catalog)
@@ -360,6 +360,9 @@ def test_assessment_protects_version_and_document(upload_setup, session):
     with TestClient(app) as client:
         assert client.delete(f"{url}/versions/{version_id}").status_code == 409
         assert client.delete(url).status_code == 409
+        assert client.patch(url, json={"active_version_id": version_id}).status_code == 200
+        assert client.delete(f"{url}/versions/{second.version_id}").status_code == 204
+    assert [v.id for v in documents.get_versions(document_id)] == [first.version_id]
     assert documents.download(document_id, version_id)[0].read_bytes() == PDF
     assert documents.search(document_id, version_id, "Fazit", 5)
 
