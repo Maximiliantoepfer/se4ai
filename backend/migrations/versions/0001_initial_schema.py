@@ -41,8 +41,10 @@ def upgrade() -> None:
         sa.Column("file_hash", sa.Text(), nullable=False),
         sa.Column("page_count", sa.Integer()),
         sa.Column("status", sa.Text(), nullable=False),
+        sa.Column("index_status", sa.Text(), nullable=False),
         sa.Column("created_at", sa.Text(), nullable=False),
         sa.CheckConstraint("status IN ('uploaded', 'processing', 'ready', 'failed')"),
+        sa.CheckConstraint("index_status IN ('not_indexed', 'indexing', 'indexed', 'failed')"),
         sa.ForeignKeyConstraint(
             ["seminar_id", "document_id"], ["documents.seminar_id", "documents.id"], ondelete="CASCADE"
         ),

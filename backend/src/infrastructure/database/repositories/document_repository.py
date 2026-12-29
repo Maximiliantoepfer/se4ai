@@ -91,10 +91,15 @@ class DocumentRepository:
     ) -> DocumentVersion:
         version = self.session.get_one(DocumentVersion, version_id)
         version.status = status
+        if status == "processing":
+            version.index_status = "not_indexed"
         if page_count is not None:
             version.page_count = page_count
         self.session.flush()
         return version
+
+    def update_index_status(self, version_id: str, status: str) -> None:
+        self.session.get_one(DocumentVersion, version_id).index_status = status
 
     def create_source_anchors(self, anchors: list[SourceAnchor]) -> None:
         self.session.add_all(anchors)

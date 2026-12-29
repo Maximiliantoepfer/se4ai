@@ -13,6 +13,7 @@ class DocumentVersion(Base):
         UniqueConstraint("seminar_id", "file_hash"),
         UniqueConstraint("document_id", "version_number"),
         CheckConstraint("status IN ('uploaded', 'processing', 'ready', 'failed')"),
+        CheckConstraint("index_status IN ('not_indexed', 'indexing', 'indexed', 'failed')"),
     )
 
     id: Mapped[str] = mapped_column(primary_key=True, default=new_id)
@@ -25,4 +26,5 @@ class DocumentVersion(Base):
     file_hash: Mapped[str]
     page_count: Mapped[int | None]
     status: Mapped[str] = mapped_column(default="uploaded")
+    index_status: Mapped[str] = mapped_column(default="not_indexed")
     created_at: Mapped[str] = mapped_column(default=utc_now)
