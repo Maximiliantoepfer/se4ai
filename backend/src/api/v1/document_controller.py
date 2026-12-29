@@ -14,9 +14,11 @@ from ...modules.documents.document_component import (
     SeminarNotFound,
 )
 from ...modules.documents.schemas import (
+    DocumentDetailResponse,
     DocumentResponse,
     DocumentSearchRequest,
     DocumentSearchResult,
+    DocumentUpdateRequest,
     DocumentUploadResponse,
     DocumentVersionResponse,
 )
@@ -51,6 +53,24 @@ def upload_document(
         return request.app.state.document_component.upload(
             str(seminar_id), file.file, file.filename or "document.pdf", title, student_name
         )
+
+
+@router.get("/documents/{document_id}", responses={404: {}})
+def get_document(request: Request, document_id: UUID) -> DocumentDetailResponse:
+    try:
+        return request.app.state.document_component.get_by_id(str(document_id))
+    except DocumentNotFound as exc:
+        raise HTTPException(404, "Dokument nicht gefunden.") from exc
+
+
+@router.patch("/documents/{document_id}", responses={404: {}})
+def update_document(
+    request: Request, document_id: UUID, data: DocumentUpdateRequest
+) -> DocumentDetailResponse:
+    try:
+        return request.app.state.document_component.update(str(document_id), data)
+    except DocumentNotFound as exc:
+        raise HTTPException(404, "Dokument oder PDF nicht gefunden.") from exc
 
 
 @router.get("/documents/{document_id}/versions", responses={404: {}})
