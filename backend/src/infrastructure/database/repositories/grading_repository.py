@@ -41,6 +41,8 @@ class GradingRepository:
             item.ai_points = result["points"]
             item.ai_reasoning = result["reasoning"]
             item.ai_sources = result["sources"]
+            item.final_points = item.reviewer_points
+            item.final_comment = item.reviewer_comment
 
         assessment.ai_provider = provider
         assessment.ai_model = model

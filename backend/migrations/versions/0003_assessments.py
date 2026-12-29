@@ -30,6 +30,7 @@ def upgrade() -> None:
         sa.Column("created_at", sa.Text(), nullable=False),
         sa.Column("submitted_at", sa.Text()),
         sa.Column("completed_at", sa.Text()),
+        sa.Column("finalized_at", sa.Text()),
         sa.CheckConstraint("status IN ('draft', 'submitted', 'completed')"),
     )
     op.create_index("ix_assessments_document_version_id", "assessments", ["document_version_id"])
@@ -53,9 +54,12 @@ def upgrade() -> None:
         sa.Column("ai_points", sa.Integer()),
         sa.Column("ai_reasoning", sa.Text()),
         sa.Column("ai_sources", sa.JSON()),
+        sa.Column("final_points", sa.Integer()),
+        sa.Column("final_comment", sa.Text()),
         sa.UniqueConstraint("assessment_id", "criterion_id"),
         sa.CheckConstraint("reviewer_points >= 0"),
         sa.CheckConstraint("ai_points >= 0"),
+        sa.CheckConstraint("final_points >= 0"),
     )
 
 

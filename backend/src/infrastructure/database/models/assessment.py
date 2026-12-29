@@ -21,4 +21,5 @@ class Assessment(Base):
     created_at: Mapped[str] = mapped_column(default=utc_now)
     submitted_at: Mapped[str | None]
     completed_at: Mapped[str | None]
+    finalized_at: Mapped[str | None]
     items: Mapped[list[AssessmentItem]] = relationship(passive_deletes="all")

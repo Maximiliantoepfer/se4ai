@@ -10,6 +10,7 @@ class AssessmentItem(Base):
         UniqueConstraint("assessment_id", "criterion_id"),
         CheckConstraint("reviewer_points >= 0"),
         CheckConstraint("ai_points >= 0"),
+        CheckConstraint("final_points >= 0"),
     )
 
     id: Mapped[str] = mapped_column(primary_key=True, default=new_id)
@@ -20,3 +21,5 @@ class AssessmentItem(Base):
     ai_points: Mapped[int | None]
     ai_reasoning: Mapped[str | None]
     ai_sources: Mapped[list[dict] | None] = mapped_column(JSON)
+    final_points: Mapped[int | None]
+    final_comment: Mapped[str | None]
