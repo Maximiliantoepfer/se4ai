@@ -24,6 +24,10 @@ def upgrade() -> None:
         sa.Column("seminar_id", sa.Text(), sa.ForeignKey("seminars.id"), nullable=False),
         sa.Column("title", sa.Text(), nullable=False),
         sa.Column("student_name", sa.Text()),
+        sa.Column(
+            "active_version_id", sa.Text(), sa.ForeignKey("document_versions.id", ondelete="SET NULL")
+        ),
+        sa.Column("last_version_number", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("created_at", sa.Text(), nullable=False),
         sa.Column("updated_at", sa.Text(), nullable=False),
         sa.UniqueConstraint("seminar_id", "id"),
