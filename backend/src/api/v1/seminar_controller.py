@@ -5,6 +5,7 @@ from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
 
 from ...core.exceptions import SeminarAlreadyExists
 from ...modules.seminars.schemas import (
+    EvaluationCatalogCreate,
     EvaluationCatalogDetailResponse,
     EvaluationCatalogResponse,
     SeminarCreateRequest,
@@ -34,6 +35,15 @@ def _require_result[T](result: T | None) -> T:
     if result is None:
         raise HTTPException(404, "Seminar oder Kriterienkatalog nicht gefunden.")
     return result
+
+
+@router.post(CATALOGS, status_code=201, responses={404: {}})
+def create_catalog(
+    request: Request, seminar_id: UUID, data: EvaluationCatalogCreate
+) -> EvaluationCatalogResponse:
+    """Speichert den vollständigen Kriterienkatalog als neue Version im Seminar."""
+    catalog = request.app.state.seminar_component.create_catalog(str(seminar_id), **data.model_dump())
+    return _require_result(catalog)
 
 
 @router.post(CATALOGS + "/import", status_code=201, responses={404: {}, 413: {}, 415: {}})
