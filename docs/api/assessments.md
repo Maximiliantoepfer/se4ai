@@ -81,3 +81,35 @@ GET {{baseUrl}}/assessments/{{assessmentId}}
 - Unzureichende Belege → `ai_points` und `point_difference` für das Kriterium `null`
 - Mindestens ein `ai_points`-Wert fehlt → `ai_total_points` und `total_point_difference` ebenfalls `null`
 - Herkunft · `ai_provider`, `ai_model`, `prompt_version`, `completed_at`
+
+## Finale Bewertung bearbeiten (optional)
+
+```http
+PATCH {{baseUrl}}/assessments/{{assessmentId}}/final
+```
+
+```json
+{
+  "items": [
+    {
+      "criterion_id": "{{criterionId}}",
+      "final_points": 9,
+      "final_comment": "Methodenwahl nach Prüfung der Belege überzeugend."
+    }
+  ]
+}
+```
+
+- Ab `completed` · Startwerte aus der Eigenbewertung · Eigenbewertung und KI-Abgleich unverändert
+- Wie beim Entwurf · fehlende Punkte → `final_total_points` = `null`
+- `409` · KI-Bewertung ausstehend oder finale Bewertung bereits bestätigt
+
+## Finale Bewertung bestätigen
+
+```http
+POST {{baseUrl}}/assessments/{{assessmentId}}/finalize
+```
+
+- Ohne Body · `completed` · finale Punkte für alle Kriterien erforderlich
+- `200` · `finalized_at` gesetzt · Bearbeitung gesperrt · Status bleibt `completed`
+- `409` · KI-Bewertung ausstehend, finale Punkte unvollständig oder bereits bestätigt
