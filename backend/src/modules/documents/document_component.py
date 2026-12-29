@@ -183,6 +183,33 @@ class DocumentComponent:
             with self.session_factory.begin() as session:
                 DocumentRepository(session).delete(document)
 
+    def delete_version(self, document_id: str, version_id: str) -> None:
+        with self.session_factory() as session:
+            repository = DocumentRepository(session)
+            version = repository.get_version_for_deletion(version_id)
+            if version is None or version.document_id != document_id:
+                raise DocumentNotFound
+            document = repository.get_by_id(document_id)
+            if (
+                document.active_version_id == version_id
+                or version.status == "processing"
+                or version.index_status == "indexing"
+                or not repository.has_other_version(version)
+            ):
+                raise VersionUnavailable
+
+            with self.object_store.delete_version(version.seminar_id, document_id, version_id):
+                self.rag_component.delete_version(version_id)
+                try:
+                    repository.delete_version(version)
+                    session.commit()
+                except Exception:
+                    # The files can be restored, but the vectors are already gone.
+                    session.rollback()
+                    repository.update_index_status(version_id, "not_indexed")
+                    session.commit()
+                    raise
+
     def upload(
         self,
         seminar_id: str,

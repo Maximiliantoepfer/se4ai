@@ -44,14 +44,22 @@ class ObjectStore:
     def delete(self, key: str) -> None:
         self.get_path(key).unlink(missing_ok=True)
 
-    @contextmanager
     def delete_document(self, seminar_id: str, document_id: str):
+        return self._delete_folder(seminar_id, document_id)
+
+    def delete_version(self, seminar_id: str, document_id: str, version_id: str):
+        return self._delete_folder(seminar_id, document_id, version_id)
+
+    @contextmanager
+    def _delete_folder(self, seminar_id: str, document_id: str, version_id: str | None = None):
         folder = self.root / str(UUID(seminar_id)) / str(UUID(document_id))
+        if version_id is not None:
+            folder /= str(UUID(version_id))
         if not folder.exists():
             yield
             return
 
-        # Keep all versions recoverable until the database commit succeeds.
+        # Keep the files recoverable until the database commit succeeds.
         pending = folder.with_suffix(".deleting")
         folder.rename(pending)
         try:

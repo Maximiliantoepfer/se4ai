@@ -41,3 +41,9 @@ class RAGComponent:
 
     def delete_document(self, document_id: str) -> None:
         self.vector_store.delete_document(document_id)
+
+    def delete_version(self, version_id: str) -> None:
+        try:
+            self.vector_store.delete_version(version_id)
+        except ApiException as exc:
+            raise SearchUnavailable from exc

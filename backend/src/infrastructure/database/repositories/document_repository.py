@@ -66,6 +66,20 @@ class DocumentRepository:
     def get_version(self, version_id: str) -> DocumentVersion | None:
         return self.session.get(DocumentVersion, version_id)
 
+    def get_version_for_deletion(self, version_id: str) -> DocumentVersion | None:
+        # Prevent concurrent activation or deletion between the checks and the commit.
+        self.session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+        return self.get_version(version_id)
+
+    def delete_version(self, version: DocumentVersion) -> None:
+        self.session.delete(version)
+
+    def has_other_version(self, version: DocumentVersion) -> bool:
+        query = select(DocumentVersion.id).where(
+            DocumentVersion.document_id == version.document_id, DocumentVersion.id != version.id
+        )
+        return self.session.scalar(query.limit(1)) is not None
+
     def get_student_name(self, version_id: str) -> str | None:
         query = (
             select(Document.student_name)
