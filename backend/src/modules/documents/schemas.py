@@ -17,6 +17,7 @@ class DocumentUploadResponse(BaseModel):
     version_id: UUID
     version_number: int
     status: str
+    index_status: str
 
 
 class DocumentVersionResponse(BaseModel):
@@ -27,3 +28,4 @@ class DocumentVersionResponse(BaseModel):
     original_filename: str
     created_at: datetime
     status: str
+    index_status: str

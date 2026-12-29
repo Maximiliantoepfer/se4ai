@@ -15,10 +15,14 @@ class LLMComponent:
                 max_retries=0,
             )
 
+    @property
+    def can_embed(self) -> bool:
+        return self.client is not None and bool(self.embedding_model)
+
     def embed(self, texts: list[str]) -> list[list[float]]:
         if not texts:
             return []
-        if self.client is None or not self.embedding_model:
+        if not self.can_embed:
             raise RuntimeError("Embedding provider is not configured")
 
         response = self.client.embeddings.create(

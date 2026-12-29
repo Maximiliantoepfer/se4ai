@@ -20,10 +20,10 @@ app = FastAPI(title="Randnotiz API", version="0.1.0")
 app.state.session_factory = sessionmaker(create_db_engine(settings.database_url))
 app.state.llm_component = LLMComponent(settings)
 app.state.vector_store = VectorStore(settings)
-app.state.rag_component = RAGComponent(app.state.llm_component)
+app.state.rag_component = RAGComponent(app.state.llm_component, app.state.vector_store)
 app.state.seminar_component = SeminarComponent(app.state.session_factory)
 app.state.document_component = DocumentComponent(
-    app.state.session_factory, ObjectStore(), Anonymizer()
+    app.state.session_factory, ObjectStore(), Anonymizer(), app.state.rag_component
 )
 
 app.include_router(seminar_controller.router, prefix="/api/v1")

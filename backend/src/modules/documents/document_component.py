@@ -1,3 +1,4 @@
+import logging
 from hashlib import sha256
 from pathlib import Path, PureWindowsPath
 from typing import BinaryIO
@@ -10,6 +11,7 @@ from ...infrastructure.database.models import SourceAnchor
 from ...infrastructure.database.repositories.document_repository import DocumentRepository
 from ...infrastructure.database.repositories.seminar_repository import SeminarRepository
 from ...infrastructure.objectstore.object_store import ObjectStore
+from ..rag.rag_component import RAGComponent
 from .anonymizer import Anonymizer
 from .pdf_parser import TextBlock, parse_pdf
 from .schemas import DocumentResponse, DocumentUploadResponse, DocumentVersionResponse
@@ -35,11 +37,16 @@ class DocumentNotFound(RandnotizError):
 
 class DocumentComponent:
     def __init__(
-        self, session_factory: sessionmaker, object_store: ObjectStore, anonymizer: Anonymizer
+        self,
+        session_factory: sessionmaker,
+        object_store: ObjectStore,
+        anonymizer: Anonymizer,
+        rag_component: RAGComponent,
     ):
         self.session_factory = session_factory
         self.object_store = object_store
         self.anonymizer = anonymizer
+        self.rag_component = rag_component
 
     def get_by_seminar(self, seminar_id: str) -> list[DocumentResponse]:
         with self.session_factory() as session:
@@ -76,14 +83,14 @@ class DocumentComponent:
 
     def delete(self, document_id: str) -> None:
         with self.session_factory() as session:
-            document_repository = DocumentRepository(session)
-            document = document_repository.get_by_id(document_id)
+            document = DocumentRepository(session).get_by_id(document_id)
             if document is None:
                 raise DocumentNotFound
 
-            with self.object_store.delete_document(document.seminar_id, document.id):
-                document_repository.delete(document)
-                session.commit()
+        with self.object_store.delete_document(document.seminar_id, document_id):
+            self.rag_component.delete_document(document_id)
+            with self.session_factory.begin() as session:
+                DocumentRepository(session).delete(document)
 
     def upload(
         self,
@@ -200,20 +207,41 @@ class DocumentComponent:
                 version = document_repository.update_version_status(
                     version_id, status, len(pages) or None
                 )
+                if blocks and self.rag_component.can_index:
+                    document_repository.update_index_status(version_id, "indexing")
+                seminar_id, document_id = version.seminar_id, version.document_id
                 response = DocumentUploadResponse(
-                    document_id=version.document_id,
+                    document_id=document_id,
                     version_id=version.id,
                     version_number=version.version_number,
                     status=version.status,
+                    index_status=version.index_status,
                 )
                 if blocks:
                     with self.object_store.save_anonymized(path, blocks):
                         session.commit()
                 else:
                     session.commit()
-                return response
             except Exception:
                 session.rollback()
                 document_repository.update_version_status(version_id, "failed")
                 session.commit()
                 raise
+
+        if response.index_status == "indexing":
+            response.index_status = self._index_version(seminar_id, document_id, version_id, blocks)
+        return response
+
+    def _index_version(
+        self, seminar_id: str, document_id: str, version_id: str, blocks: list[dict]
+    ) -> str:
+        try:
+            indexed = self.rag_component.index_version(seminar_id, document_id, version_id, blocks)
+            status = "indexed" if indexed else "not_indexed"
+        except Exception as exc:
+            logging.warning("Indexing version %s failed: %s", version_id, type(exc).__name__)
+            status = "failed"
+
+        with self.session_factory.begin() as session:
+            DocumentRepository(session).update_index_status(version_id, status)
+        return status
