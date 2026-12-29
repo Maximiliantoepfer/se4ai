@@ -167,7 +167,7 @@ def test_generate_persists_and_reuses_assessment(draft, submitted):
     result = client.post(f"{url}/generate").json()
     assert result["status"] == "completed" and result["completed_at"]
     assert result["ai_provider"] == "test" and result["ai_model"] == "test-model"
-    assert result["prompt_version"] == "v1"
+    assert result["prompt_version"] == "v2"
     item = result["items"][0]
     assert item["ai_points"] == 5 and item["ai_reasoning"] == "Belegt"
     assert item["ai_sources"] == [blocks[5].model_dump(mode="json")]
