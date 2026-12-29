@@ -14,12 +14,15 @@ class VectorStore:
         self.provider = settings.ai_provider
         self.model = settings.embedding_model
 
-    def _ensure_collection(self, size: int) -> str:
+    def _collection_name(self, size: int) -> str:
         if not self.provider or not self.model:
             raise RuntimeError("Embedding provider is not configured")
 
         model_id = uuid5(NAMESPACE_URL, f"{self.provider}/{self.model}")
-        name = f"{COLLECTION_PREFIX}{model_id}_{size}"
+        return f"{COLLECTION_PREFIX}{model_id}_{size}"
+
+    def _ensure_collection(self, size: int) -> str:
+        name = self._collection_name(size)
         if not self.client.collection_exists(name):
             self.client.create_collection(
                 name, vectors_config=models.VectorParams(size=size, distance=models.Distance.COSINE)
@@ -67,6 +70,27 @@ class VectorStore:
             ]
         )
         self.client.delete(collection, stale)
+
+    def search(
+        self, seminar_id: str, document_id: str, version_id: str, vector: list[float], limit: int
+    ) -> list[dict]:
+        name = self._collection_name(len(vector))
+        if not self.client.collection_exists(name):
+            return []
+
+        scope = {"seminar_id": seminar_id, "document_id": document_id, "version_id": version_id}
+        conditions = [
+            models.FieldCondition(key=key, match=models.MatchValue(value=value))
+            for key, value in scope.items()
+        ]
+        result = self.client.query_points(
+            name,
+            query=vector,
+            query_filter=models.Filter(must=conditions),
+            limit=limit,
+            with_payload=["chunk_index", "text", "source_anchor_ids"],
+        )
+        return [dict(point.payload or {}, score=point.score) for point in result.points]
 
     def delete_version(self, version_id: str) -> None:
         self._delete("version_id", version_id)

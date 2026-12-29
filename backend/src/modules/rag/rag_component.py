@@ -1,3 +1,7 @@
+from openai import OpenAIError
+from qdrant_client.http.exceptions import ApiException
+
+from ...core.exceptions import SearchUnavailable
 from ...infrastructure.llm.llm_component import LLMComponent
 from ...infrastructure.vectorstore.vector_store import VectorStore
 from .chunking import Chunk, chunk_blocks
@@ -23,6 +27,17 @@ class RAGComponent:
         embeddings = self.embed_blocks(blocks)
         self.vector_store.replace_version(seminar_id, document_id, version_id, embeddings)
         return bool(embeddings)
+
+    def retrieve(
+        self, seminar_id: str, document_id: str, version_id: str, query: str, limit: int
+    ) -> list[dict]:
+        if not self.can_index:
+            raise SearchUnavailable
+        try:
+            vector = self.llm_component.embed([query])[0]
+            return self.vector_store.search(seminar_id, document_id, version_id, vector, limit)
+        except (OpenAIError, ApiException, ValueError) as exc:
+            raise SearchUnavailable from exc
 
     def delete_document(self, document_id: str) -> None:
         self.vector_store.delete_document(document_id)

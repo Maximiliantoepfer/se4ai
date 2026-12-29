@@ -8,3 +8,7 @@ class SeminarAlreadyExists(RandnotizError):
 
 class DuplicatePDF(RandnotizError):
     pass
+
+
+class SearchUnavailable(RandnotizError):
+    pass
