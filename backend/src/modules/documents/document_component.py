@@ -17,6 +17,7 @@ from ..rag.rag_component import RAGComponent
 from .anonymizer import Anonymizer
 from .pdf_parser import TextBlock, parse_pdf
 from .schemas import (
+    AnonymizedBlock,
     DocumentDetailResponse,
     DocumentResponse,
     DocumentSearchResult,
@@ -124,6 +125,26 @@ class DocumentComponent:
 
             versions = document_repository.get_versions(document_id)
             return [DocumentVersionResponse.model_validate(version) for version in versions]
+
+    def get_anonymized_blocks(self, document_id: str, version_id: str) -> list[AnonymizedBlock]:
+        with self.session_factory() as session:
+            repository = DocumentRepository(session)
+            version = repository.get_version(version_id)
+            if version is None or version.document_id != document_id:
+                raise DocumentNotFound
+            if version.status != "ready":
+                raise VersionUnavailable
+            try:
+                blocks = self.object_store.load_anonymized(version.storage_key)
+            except FileNotFoundError as exc:
+                raise VersionUnavailable from exc
+            anchors = repository.get_source_anchors(version_id)
+            if not blocks or [b["source_anchor_id"] for b in blocks] != [a.id for a in anchors]:
+                raise VersionUnavailable
+            return [
+                AnonymizedBlock(text=block["text"], source_anchor=anchor)
+                for block, anchor in zip(blocks, anchors, strict=True)
+            ]
 
     def search(
         self, document_id: str, version_id: str, query: str, limit: int

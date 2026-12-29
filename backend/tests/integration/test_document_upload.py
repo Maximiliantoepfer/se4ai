@@ -72,6 +72,9 @@ def test_upload_document(upload_setup, session, tmp_path, llm):
     original = tmp_path / version.storage_key
     assert original.read_bytes() == PDF
     blocks = json.loads(original.with_name("anonymized.json").read_text(encoding="utf-8"))
+    loaded = document_component.get_anonymized_blocks(document.id, version.id)
+    assert [b.text for b in loaded] == [b["text"] for b in blocks]
+    assert [str(b.source_anchor.id) for b in loaded] == [b["source_anchor_id"] for b in blocks]
     assert blocks[0] == {
         "source_anchor_id": document_repository.get_source_anchors(version.id)[0].id,
         "page_number": 1,

@@ -69,6 +69,11 @@ class SourceAnchorResponse(BaseModel):
     bounding_boxes: list[list[float]]
 
 
+class AnonymizedBlock(BaseModel):
+    text: str
+    source_anchor: SourceAnchorResponse
+
+
 class DocumentSearchResult(BaseModel):
     chunk_index: int
     text: str
