@@ -64,6 +64,13 @@ class AssessmentItemResponse(BaseModel):
     ai_reasoning: str | None
     ai_sources: list[AnonymizedBlock] | None
 
+    @computed_field
+    @property
+    def point_difference(self) -> int | None:
+        if self.ai_points is None or self.reviewer_points is None:
+            return None
+        return self.ai_points - self.reviewer_points
+
 
 class AssessmentResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -87,3 +94,19 @@ class AssessmentDetailResponse(AssessmentResponse):
     @property
     def total_points(self) -> int:
         return sum(item.reviewer_points or 0 for item in self.items)
+
+    @computed_field
+    @property
+    def ai_total_points(self) -> int | None:
+        total = 0
+        for item in self.items:
+            if item.ai_points is None:
+                return None
+            total += item.ai_points
+        return total
+
+    @computed_field
+    @property
+    def total_point_difference(self) -> int | None:
+        ai_total = self.ai_total_points
+        return None if ai_total is None else ai_total - self.total_points
