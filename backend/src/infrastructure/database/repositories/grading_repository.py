@@ -1,12 +1,16 @@
 from sqlalchemy import select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, contains_eager
 
-from ..models import Assessment, AssessmentItem, DocumentVersion, EvaluationCatalog
+from ..models import Assessment, AssessmentItem, DocumentVersion, EvaluationCatalog, EvaluationCriterion
 
 
 class GradingRepository:
     def __init__(self, session: Session):
         self.session = session
+
+    def begin_write(self) -> None:
+        # Lock before reading so a concurrent submission cannot invalidate a draft check.
+        self.session.connection().exec_driver_sql("BEGIN IMMEDIATE")
 
     def create(self, version: DocumentVersion, catalog: EvaluationCatalog) -> Assessment:
         if version.seminar_id != catalog.seminar_id:
@@ -22,7 +26,15 @@ class GradingRepository:
         return assessment
 
     def get_by_id(self, assessment_id: str) -> Assessment | None:
-        return self.session.get(Assessment, assessment_id, options=[selectinload(Assessment.items)])
+        query = (
+            select(Assessment)
+            .join(Assessment.items)
+            .join(EvaluationCriterion)
+            .options(contains_eager(Assessment.items))
+            .where(Assessment.id == assessment_id)
+            .order_by(EvaluationCriterion.position)
+        )
+        return self.session.scalars(query).unique().one_or_none()
 
     def get_by_version(self, version_id: str) -> list[Assessment]:
         query = select(Assessment).where(Assessment.document_version_id == version_id)
