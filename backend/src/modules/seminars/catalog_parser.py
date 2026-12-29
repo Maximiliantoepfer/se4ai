@@ -9,6 +9,8 @@ from zipfile import BadZipFile
 
 from openpyxl import load_workbook
 
+SQLITE_MAX_INTEGER = 2**63 - 1
+
 
 def parse_catalog(file: BinaryIO, filename: str) -> list[dict]:
     extension = Path(filename).suffix.lower()
@@ -38,18 +40,22 @@ def parse_catalog(file: BinaryIO, filename: str) -> list[dict]:
         data = {key: value for key, value in zip(headers, values) if value}
         name = data.pop("Kriterium", "")
         description = data.pop("Beschreibung", "")
-        points = data.pop("Maximalpunkte", "")
         if not name or not description:
             raise ValueError(f"Zeile {number} benötigt Kriterium und Beschreibung.")
-        if not points.isdecimal() or int(points) < 1:
-            raise ValueError(f"Zeile {number} benötigt eine positive ganze Zahl als Maximalpunkte.")
+
+        points = data.pop("Maximalpunkte", "").lstrip("0")
+        max_points = int(points) if points.isdecimal() and len(points) <= 19 else 0
+        if not 1 <= max_points <= SQLITE_MAX_INTEGER:
+            raise ValueError(
+                f"Maximalpunkte in Zeile {number} müssen eine ganze Zahl von 1 bis {SQLITE_MAX_INTEGER} sein."
+            )
 
         guidance = data.pop("Orientierung", None)
         criteria.append(
             {
                 "name": name,
                 "description": description,
-                "max_points": int(points),
+                "max_points": max_points,
                 "guidance": guidance,
                 "additional_context": data or None,
             }

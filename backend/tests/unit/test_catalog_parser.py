@@ -29,6 +29,7 @@ def test_parse_catalog():
         ("Kriterium;Beschreibung\nMethodik;Auswahl", "Pflichtspalten"),
         ("Kriterium;Beschreibung;Maximalpunkte\nMethodik;Auswahl;0", "Zeile 2"),
         ("Kriterium;Beschreibung;Maximalpunkte\nMethodik;Auswahl;2.5", "Zeile 2"),
+        (f"Kriterium;Beschreibung;Maximalpunkte\nMethodik;Auswahl;{2**63}", "Zeile 2"),
     ],
 )
 def test_invalid_catalog(content, error):
