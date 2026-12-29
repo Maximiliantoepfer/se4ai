@@ -51,6 +51,7 @@ def test_upload_document(upload_setup, session, tmp_path):
         "source_anchor_id": document_repository.get_source_anchors(version.id)[0].id,
         "page_number": 1,
         "paragraph_number": 1,
+        "kind": "heading",
         "text": "Grundlagen",
     }
 

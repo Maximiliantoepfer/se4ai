@@ -180,6 +180,7 @@ class DocumentComponent:
                         "source_anchor_id": anchor.id,
                         "page_number": page_number,
                         "paragraph_number": paragraph_number,
+                        "kind": block.kind,
                         "text": self.anonymizer.anonymize(block.text, student_name),
                     }
                 )
