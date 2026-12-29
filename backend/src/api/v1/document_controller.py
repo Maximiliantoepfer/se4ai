@@ -33,10 +33,10 @@ def list_documents(request: Request, seminar_id: UUID) -> list[DocumentResponse]
         raise HTTPException(404, "Seminar nicht gefunden.") from exc
 
 
-@router.post("/documents", status_code=201, responses=UPLOAD_RESPONSES)
+@router.post("/seminars/{seminar_id}/documents", status_code=201, responses=UPLOAD_RESPONSES)
 def upload_document(
     request: Request,
-    seminar_id: Annotated[UUID, Form()],
+    seminar_id: UUID,
     file: UploadFile,
     title: Annotated[str | None, Form()] = None,
     student_name: Annotated[

@@ -39,4 +39,4 @@ uv run alembic check
 
 1. [Swagger UI](http://localhost:8000/docs) öffnen
 2. `POST /api/v1/seminars` · Seminar anlegen, `seminar_id` kopieren
-3. `POST /api/v1/documents` · `seminar_id` einfügen, Test-PDF bis 20 MiB hochladen
+3. `POST /api/v1/seminars/{seminar_id}/documents` · `file` · Test-PDF bis 20 MiB
