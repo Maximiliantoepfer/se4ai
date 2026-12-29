@@ -20,6 +20,11 @@ class DocumentRepository:
     def get_by_id(self, document_id: str) -> Document | None:
         return self.session.get(Document, document_id)
 
+    def get_for_deletion(self, document_id: str) -> Document | None:
+        # Block new assessments and version changes until deletion commits.
+        self.session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+        return self.get_by_id(document_id)
+
     def delete(self, document: Document) -> None:
         self.session.delete(document)
 
@@ -65,11 +70,6 @@ class DocumentRepository:
 
     def get_version(self, version_id: str) -> DocumentVersion | None:
         return self.session.get(DocumentVersion, version_id)
-
-    def get_version_for_deletion(self, version_id: str) -> DocumentVersion | None:
-        # Prevent concurrent activation or deletion between the checks and the commit.
-        self.session.connection().exec_driver_sql("BEGIN IMMEDIATE")
-        return self.get_version(version_id)
 
     def delete_version(self, version: DocumentVersion) -> None:
         self.session.delete(version)

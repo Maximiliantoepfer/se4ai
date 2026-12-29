@@ -10,12 +10,14 @@ from ...core.exceptions import RandnotizError
 from ...infrastructure.database.database import new_id
 from ...infrastructure.database.models import SourceAnchor
 from ...infrastructure.database.repositories.document_repository import DocumentRepository
+from ...infrastructure.database.repositories.grading_repository import GradingRepository
 from ...infrastructure.database.repositories.seminar_repository import SeminarRepository
 from ...infrastructure.objectstore.object_store import ObjectStore
 from ..rag.rag_component import RAGComponent
 from .anonymizer import Anonymizer
 from .pdf_parser import TextBlock, parse_pdf
 from .schemas import (
+    AnonymizedBlock,
     DocumentDetailResponse,
     DocumentResponse,
     DocumentSearchResult,
@@ -45,6 +47,10 @@ class DocumentNotFound(RandnotizError):
 
 
 class VersionUnavailable(RandnotizError):
+    pass
+
+
+class AssessmentExists(RandnotizError):
     pass
 
 
@@ -120,6 +126,26 @@ class DocumentComponent:
             versions = document_repository.get_versions(document_id)
             return [DocumentVersionResponse.model_validate(version) for version in versions]
 
+    def get_anonymized_blocks(self, document_id: str, version_id: str) -> list[AnonymizedBlock]:
+        with self.session_factory() as session:
+            repository = DocumentRepository(session)
+            version = repository.get_version(version_id)
+            if version is None or version.document_id != document_id:
+                raise DocumentNotFound
+            if version.status != "ready":
+                raise VersionUnavailable
+            try:
+                blocks = self.object_store.load_anonymized(version.storage_key)
+            except FileNotFoundError as exc:
+                raise VersionUnavailable from exc
+            anchors = repository.get_source_anchors(version_id)
+            if not blocks or [b["source_anchor_id"] for b in blocks] != [a.id for a in anchors]:
+                raise VersionUnavailable
+            return [
+                AnonymizedBlock(text=block["text"], source_anchor=anchor)
+                for block, anchor in zip(blocks, anchors, strict=True)
+            ]
+
     def search(
         self, document_id: str, version_id: str, query: str, limit: int
     ) -> list[DocumentSearchResult]:
@@ -174,22 +200,27 @@ class DocumentComponent:
 
     def delete(self, document_id: str) -> None:
         with self.session_factory() as session:
-            document = DocumentRepository(session).get_by_id(document_id)
+            repository = DocumentRepository(session)
+            document = repository.get_for_deletion(document_id)
             if document is None:
                 raise DocumentNotFound
+            if GradingRepository(session).has_assessments(document_id):
+                raise AssessmentExists
 
-        with self.object_store.delete_document(document.seminar_id, document_id):
-            self.rag_component.delete_document(document_id)
-            with self.session_factory.begin() as session:
-                DocumentRepository(session).delete(document)
+            with self.object_store.delete_document(document.seminar_id, document_id):
+                self.rag_component.delete_document(document_id)
+                repository.delete(document)
+                session.commit()
 
     def delete_version(self, document_id: str, version_id: str) -> None:
         with self.session_factory() as session:
             repository = DocumentRepository(session)
-            version = repository.get_version_for_deletion(version_id)
-            if version is None or version.document_id != document_id:
+            document = repository.get_for_deletion(document_id)
+            version = repository.get_version(version_id)
+            if document is None or version is None or version.document_id != document_id:
                 raise DocumentNotFound
-            document = repository.get_by_id(document_id)
+            if GradingRepository(session).has_assessments(document_id, version_id):
+                raise AssessmentExists
             if (
                 document.active_version_id == version_id
                 or version.status == "processing"

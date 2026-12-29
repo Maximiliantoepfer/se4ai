@@ -17,6 +17,10 @@ class ObjectStore:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
 
+    def load_anonymized(self, key: str) -> list[dict]:
+        path = self.get_path(key).with_name("anonymized.json")
+        return json.loads(path.read_text(encoding="utf-8"))
+
     @contextmanager
     def save_anonymized(self, pdf_path: Path, blocks: list[dict]):
         path = pdf_path.with_name("anonymized.json")

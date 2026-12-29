@@ -14,6 +14,7 @@ from sqlalchemy.orm import sessionmaker
 from src.api.v1.document_controller import router
 from src.core.exceptions import DuplicatePDF
 from src.infrastructure.database.repositories.document_repository import DocumentRepository
+from src.infrastructure.database.repositories.grading_repository import GradingRepository
 from src.infrastructure.database.repositories.seminar_repository import SeminarRepository
 from src.infrastructure.llm.llm_component import LLMComponent
 from src.infrastructure.objectstore.object_store import ObjectStore
@@ -25,6 +26,7 @@ from src.modules.documents.document_component import (
 )
 from src.modules.documents.schemas import DocumentUpdateRequest
 from src.modules.rag.rag_component import RAGComponent
+from src.modules.seminars.catalog_parser import load_default_catalog
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
 PDF = (FIXTURES / "text.pdf").read_bytes()
@@ -70,6 +72,9 @@ def test_upload_document(upload_setup, session, tmp_path, llm):
     original = tmp_path / version.storage_key
     assert original.read_bytes() == PDF
     blocks = json.loads(original.with_name("anonymized.json").read_text(encoding="utf-8"))
+    loaded = document_component.get_anonymized_blocks(document.id, version.id)
+    assert [b.text for b in loaded] == [b["text"] for b in blocks]
+    assert [str(b.source_anchor.id) for b in loaded] == [b["source_anchor_id"] for b in blocks]
     assert blocks[0] == {
         "source_anchor_id": document_repository.get_source_anchors(version.id)[0].id,
         "page_number": 1,
@@ -339,6 +344,30 @@ def test_delete_version_rejects_protected_or_foreign_versions(upload_setup):
         documents.delete_version(str(only.document_id), str(only.version_id))
     with pytest.raises(DocumentNotFound):
         documents.delete_version(document_id, str(only.version_id))
+
+
+def test_assessment_protects_version_and_document(upload_setup, session):
+    documents, seminar_id = upload_setup
+    first = documents.upload(seminar_id, BytesIO(PDF), "v1.pdf")
+    document_id, version_id = str(first.document_id), str(first.version_id)
+    second = documents.upload_version(document_id, BytesIO(PDF + b"\n"), "v2.pdf")
+    catalog = SeminarRepository(session).create_catalog(seminar_id, "A", load_default_catalog())
+    version = DocumentRepository(session).get_version(version_id)
+    GradingRepository(session).create(version, catalog)
+    session.commit()
+
+    app = FastAPI()
+    app.include_router(router, prefix="/api/v1")
+    app.state.document_component = documents
+    url = f"/api/v1/documents/{document_id}"
+    with TestClient(app) as client:
+        assert client.delete(f"{url}/versions/{version_id}").status_code == 409
+        assert client.delete(url).status_code == 409
+        assert client.patch(url, json={"active_version_id": version_id}).status_code == 200
+        assert client.delete(f"{url}/versions/{second.version_id}").status_code == 204
+    assert [v.id for v in documents.get_versions(document_id)] == [first.version_id]
+    assert documents.download(document_id, version_id)[0].read_bytes() == PDF
+    assert documents.search(document_id, version_id, "Fazit", 5)
 
 
 def test_delete_document(upload_setup, session, tmp_path, store):

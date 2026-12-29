@@ -1,0 +1,230 @@
+import json
+from unittest.mock import Mock
+from uuid import uuid4
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import sessionmaker
+
+from src.api.v1.grading_controller import router
+from src.infrastructure.database.repositories.document_repository import DocumentRepository
+from src.infrastructure.database.repositories.seminar_repository import SeminarRepository
+from src.infrastructure.llm.llm_component import ContextWindowExceeded
+from src.modules.documents.schemas import AnonymizedBlock, SourceAnchorResponse
+from src.modules.grading.grading_component import GradingComponent, GradingUnavailable
+from src.modules.grading.schemas import CriterionRating, CriterionSummary, Finding
+
+
+@pytest.fixture
+def draft(session):
+    seminars = SeminarRepository(session)
+    documents = DocumentRepository(session)
+    seminar = seminars.create("SE4AI", "WS 2026/27")
+    criteria = [
+        {"name": "Methodik", "description": "Methodenwahl", "max_points": 8},
+        {"name": "Argumentation", "description": "Belege", "max_points": 10},
+    ]
+    catalog = seminars.create_catalog(seminar.id, "Test", criteria)
+    document = documents.create(seminar.id, "RAG")
+    version = documents.create_version(
+        document, original_filename="rag.pdf", storage_key="v1.pdf", file_size=20, file_hash="a" * 64
+    )
+    documents.update_version_status(version.id, "ready")
+    session.commit()
+
+    app = FastAPI()
+    app.include_router(router, prefix="/api/v1")
+    llm = Mock(provider="test", llm_model="test-model", can_generate=True)
+    app.state.grading_component = GradingComponent(sessionmaker(session.get_bind()), Mock(), llm)
+    path = f"/api/v1/documents/{document.id}/versions/{version.id}/assessments"
+    with TestClient(app) as client:
+        response = client.post(path, json={"catalog_id": catalog.id})
+        assert response.status_code == 201
+        data = response.json()
+        assert [item["criterion_id"] for item in data["items"]] == [c.id for c in catalog.criteria]
+        yield client, path, data
+
+
+def test_submit_assessment(draft):
+    client, path, data = draft
+    url = f"/api/v1/assessments/{data['id']}"
+    assert client.get(path).json()[0]["id"] == data["id"]
+    first, second = [item["criterion_id"] for item in data["items"]]
+    client.patch(url, json={"items": [{"criterion_id": first, "reviewer_comment": "Gut"}]})
+    items = [
+        {"criterion_id": second, "reviewer_points": 0},
+        {"criterion_id": first, "reviewer_points": 8},
+    ]
+    assert client.patch(url, json={"items": items}).status_code == 200
+    assert client.post(f"{url}/submit").status_code == 200
+
+    result = client.get(url).json()
+    assert result["status"] == "submitted" and result["submitted_at"]
+    assert result["total_points"] == 8
+    assert [item["criterion_id"] for item in result["items"]] == [first, second]
+    assert result["items"][0]["reviewer_comment"] == "Gut"
+
+
+def test_rejects_invalid_or_locked_assessment(draft):
+    client, _, data = draft
+    url = f"/api/v1/assessments/{data['id']}"
+    assert client.post(f"{url}/generate").status_code == 409
+    items = [{"criterion_id": i["criterion_id"], "reviewer_points": 5} for i in data["items"]]
+    items[-1]["reviewer_points"] = 11
+    assert client.patch(url, json={"items": items}).status_code == 422
+    assert client.post(f"{url}/submit").status_code == 409
+    items[-1]["reviewer_points"] = 10
+    assert client.patch(url, json={"items": items}).status_code == 200
+    assert client.post(f"{url}/submit").status_code == 200
+    assert client.patch(url, json={"items": items}).status_code == 409
+
+
+@pytest.fixture
+def submitted(draft):
+    client, _, data = draft
+    url = f"/api/v1/assessments/{data['id']}"
+    items = [
+        {"criterion_id": item["criterion_id"], "reviewer_points": 5, "reviewer_comment": "Nur intern"}
+        for item in data["items"]
+    ]
+    client.patch(url, json={"items": items})
+    assert client.post(f"{url}/submit").status_code == 200
+    grading = client.app.state.grading_component
+    blocks = [
+        AnonymizedBlock(
+            text=f"Text auf Seite {page}",
+            source_anchor=SourceAnchorResponse(
+                id=uuid4(), page_number=page, paragraph_number=1, bounding_boxes=[]
+            ),
+        )
+        for page in range(1, 7)
+    ]
+    grading.document_component.get_anonymized_blocks.return_value = blocks
+    return grading, data, blocks
+
+
+def test_generate_assessment(submitted):
+    grading, data, blocks = submitted
+    generate = grading.llm_component.generate_structured
+    generate.side_effect = [
+        CriterionRating(points=8, reasoning="Gut begründet", block_indices=[5]),
+        CriterionRating(points=None, reasoning="Belege fehlen", block_indices=[]),
+    ]
+    result = grading.generate_assessment(data["id"])
+    first, second = result.items
+    load = grading.document_component.get_anonymized_blocks
+    assert load.call_count == 1 and load.call_args.args[1] == data["document_version_id"]
+    for call in generate.call_args_list:
+        prompt = call.args[1]
+        assert "Nur intern" not in prompt
+        assert [b["text"] for b in json.loads(prompt)["blocks"]] == [b.text for b in blocks]
+    assert str(first.criterion_id) == data["items"][0]["criterion_id"]
+    assert first.ai_points == 8 and first.ai_sources == [blocks[5]]
+    assert second.ai_points is None and second.ai_sources == []
+    assert first.point_difference == 3 and second.point_difference is None
+    assert result.ai_total_points is None and result.total_point_difference is None
+
+
+def test_recursive_summary_preserves_sources(submitted):
+    grading, data, blocks = submitted
+    blocks[0].text = "Methodik " * 100
+
+    def generate(_, prompt, schema):
+        parts = json.loads(prompt)["blocks"]
+        if len(parts[0]["text"]) > 300:
+            raise ContextWindowExceeded
+        if schema is CriterionSummary:
+            finding = Finding(text="Kurz", block_indices=parts[0]["block_indices"])
+            return CriterionSummary(findings=[finding])
+        return CriterionRating(points=6, reasoning="Belegt", block_indices=[0, 1])
+
+    grading.llm_component.generate_structured.side_effect = generate
+    first, _ = grading.generate_assessment(data["id"]).items
+    assert first.ai_sources == blocks[:2]
+
+
+@pytest.mark.parametrize("points, indices", [(9, [0]), (5, [0, 99]), (0, []), (None, [1])])
+def test_rejects_invalid_rating(submitted, points, indices):
+    grading, data, _ = submitted
+    grading.llm_component.generate_structured.return_value = CriterionRating(
+        points=points, reasoning="Bewertung", block_indices=indices
+    )
+    with pytest.raises(GradingUnavailable):
+        grading.generate_assessment(data["id"])
+
+
+def test_generate_persists_and_reuses_assessment(draft, submitted):
+    client, _, _ = draft
+    grading, data, blocks = submitted
+    url = f"/api/v1/assessments/{data['id']}"
+    generate = grading.llm_component.generate_structured
+    generate.side_effect = [
+        CriterionRating(points=5, reasoning="Belegt", block_indices=[5]),
+        CriterionRating(points=0, reasoning="Kriterium nicht erfüllt", block_indices=[0]),
+    ]
+
+    result = client.post(f"{url}/generate").json()
+    assert result["status"] == "completed" and result["completed_at"]
+    assert result["ai_provider"] == "test" and result["ai_model"] == "test-model"
+    assert result["prompt_version"] == "v2"
+    item = result["items"][0]
+    assert item["ai_points"] == 5 and item["ai_reasoning"] == "Belegt"
+    assert item["ai_sources"] == [blocks[5].model_dump(mode="json")]
+    assert [i["point_difference"] for i in result["items"]] == [0, -5]
+    assert result["ai_total_points"] == 5 and result["total_point_difference"] == -5
+    assert client.get(url).json() == result
+    assert client.post(f"{url}/generate").json() == result
+    assert generate.call_count == len(data["items"])
+
+
+def test_retry_after_failed_generation(draft, submitted):
+    client, _, _ = draft
+    grading, data, _ = submitted
+    url = f"/api/v1/assessments/{data['id']}"
+    rating = CriterionRating(points=6, reasoning="Belegt", block_indices=[0])
+    grading.llm_component.generate_structured.side_effect = [rating, RuntimeError(), rating, rating]
+
+    assert client.post(f"{url}/generate").status_code == 503
+    result = client.get(url).json()
+    assert result["status"] == "submitted" and result["completed_at"] is None
+    assert all(item["ai_points"] is None for item in result["items"])
+    assert client.post(f"{url}/generate").json()["status"] == "completed"
+
+
+def test_finalize_assessment(draft, submitted):
+    client, _, data = draft
+    grading, _, _ = submitted
+    url = f"/api/v1/assessments/{data['id']}"
+    generate = grading.llm_component.generate_structured
+    generate.return_value = CriterionRating(points=6, reasoning="Gut", block_indices=[0])
+    first = client.post(f"{url}/generate").json()["items"][0]
+    assert first["final_points"] == 5 and first["final_comment"] == "Nur intern"
+
+    change = {"criterion_id": first["criterion_id"], "final_points": 7, "final_comment": "Überzeugend"}
+    assert client.patch(f"{url}/final", json={"items": [change]}).status_code == 200
+    result = client.post(f"{url}/finalize").json()
+    assert result["status"] == "completed" and result["finalized_at"]
+    assert result["items"][0] == first | change
+    assert result["final_total_points"] == 12
+    assert client.get(url).json() == result
+    assert client.patch(f"{url}/final", json={"items": [change]}).status_code == 409
+    assert client.post(f"{url}/finalize").status_code == 409
+
+
+def test_rejects_invalid_or_locked_final_assessment(draft, submitted):
+    client, _, data = draft
+    grading, _, _ = submitted
+    url = f"/api/v1/assessments/{data['id']}"
+    change = {"criterion_id": data["items"][0]["criterion_id"], "final_points": 9}
+    assert client.patch(f"{url}/final", json={"items": [change]}).status_code == 409
+    assert client.post(f"{url}/finalize").status_code == 409
+
+    generate = grading.llm_component.generate_structured
+    generate.return_value = CriterionRating(points=None, reasoning="Fehlt", block_indices=[])
+    client.post(f"{url}/generate")
+    assert client.patch(f"{url}/final", json={"items": [change]}).status_code == 422
+    change["final_points"] = None
+    assert client.patch(f"{url}/final", json={"items": [change | {"reviewer_points": 1}]}).status_code == 422
+    assert client.patch(f"{url}/final", json={"items": [change]}).json()["final_total_points"] is None
+    assert client.post(f"{url}/finalize").status_code == 409
