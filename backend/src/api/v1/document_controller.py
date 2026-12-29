@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse
 
 from ...core.exceptions import DuplicatePDF, SearchUnavailable
 from ...modules.documents.document_component import (
+    AssessmentExists,
     DocumentNotFound,
     DocumentTooLarge,
     IndexNotReady,
@@ -103,6 +104,8 @@ def delete_version(request: Request, document_id: UUID, version_id: UUID) -> Res
         request.app.state.document_component.delete_version(str(document_id), str(version_id))
     except DocumentNotFound as exc:
         raise HTTPException(404, "Dokumentversion nicht gefunden.") from exc
+    except AssessmentExists as exc:
+        raise HTTPException(409, "Für diese Version liegt bereits eine Bewertung vor.") from exc
     except VersionUnavailable as exc:
         raise HTTPException(
             409, "Die Version ist aktiv, die einzige oder wird gerade verarbeitet."
@@ -176,11 +179,13 @@ def download_document(
     return FileResponse(path, media_type="application/pdf", filename=filename)
 
 
-@router.delete("/documents/{document_id}", status_code=204, responses={404: {}})
+@router.delete("/documents/{document_id}", status_code=204, responses={404: {}, 409: {}})
 def delete_document(request: Request, document_id: UUID) -> Response:
     """Löscht das Dokument mit allen Versionen, PDFs und Quellenankern."""
     try:
         request.app.state.document_component.delete(str(document_id))
     except DocumentNotFound as exc:
         raise HTTPException(404, "Dokument nicht gefunden.") from exc
+    except AssessmentExists as exc:
+        raise HTTPException(409, "Für dieses Dokument liegt bereits eine Bewertung vor.") from exc
     return Response(status_code=204)

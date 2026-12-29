@@ -10,6 +10,7 @@ from ...core.exceptions import RandnotizError
 from ...infrastructure.database.database import new_id
 from ...infrastructure.database.models import SourceAnchor
 from ...infrastructure.database.repositories.document_repository import DocumentRepository
+from ...infrastructure.database.repositories.grading_repository import GradingRepository
 from ...infrastructure.database.repositories.seminar_repository import SeminarRepository
 from ...infrastructure.objectstore.object_store import ObjectStore
 from ..rag.rag_component import RAGComponent
@@ -45,6 +46,10 @@ class DocumentNotFound(RandnotizError):
 
 
 class VersionUnavailable(RandnotizError):
+    pass
+
+
+class AssessmentExists(RandnotizError):
     pass
 
 
@@ -174,22 +179,27 @@ class DocumentComponent:
 
     def delete(self, document_id: str) -> None:
         with self.session_factory() as session:
-            document = DocumentRepository(session).get_by_id(document_id)
+            repository = DocumentRepository(session)
+            document = repository.get_for_deletion(document_id)
             if document is None:
                 raise DocumentNotFound
+            if GradingRepository(session).has_assessments(document_id):
+                raise AssessmentExists
 
-        with self.object_store.delete_document(document.seminar_id, document_id):
-            self.rag_component.delete_document(document_id)
-            with self.session_factory.begin() as session:
-                DocumentRepository(session).delete(document)
+            with self.object_store.delete_document(document.seminar_id, document_id):
+                self.rag_component.delete_document(document_id)
+                repository.delete(document)
+                session.commit()
 
     def delete_version(self, document_id: str, version_id: str) -> None:
         with self.session_factory() as session:
             repository = DocumentRepository(session)
-            version = repository.get_version_for_deletion(version_id)
-            if version is None or version.document_id != document_id:
+            document = repository.get_for_deletion(document_id)
+            version = repository.get_version(version_id)
+            if document is None or version is None or version.document_id != document_id:
                 raise DocumentNotFound
-            document = repository.get_by_id(document_id)
+            if GradingRepository(session).has_assessments(document_id, version_id):
+                raise AssessmentExists
             if (
                 document.active_version_id == version_id
                 or version.status == "processing"
