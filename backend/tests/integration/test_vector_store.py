@@ -1,20 +1,4 @@
-import pytest
-
-from src.core.config import Settings
-from src.infrastructure.vectorstore.vector_store import VectorStore
 from src.modules.rag.chunking import Chunk
-
-
-@pytest.fixture
-def store():
-    settings = Settings(
-        _secrets_dir=(),
-        database_url="sqlite://",
-        qdrant_url=":memory:",
-        ai_provider="test",
-        embedding_model="test/model",
-    )
-    return VectorStore(settings)
 
 
 def test_replace_version(store):

@@ -14,7 +14,7 @@ def test_embed_blocks_pairs_chunks_with_embeddings():
         {"source_anchor_id": "c", "text": "Ergebnis"},
     ]
 
-    assert RAGComponent(llm).embed_blocks(blocks) == [
+    assert RAGComponent(llm, Mock()).embed_blocks(blocks) == [
         (Chunk("Einleitung", ["a"]), [0.1]),
         (Chunk("Fazit\n\nErgebnis", ["b", "c"]), [0.2]),
     ]

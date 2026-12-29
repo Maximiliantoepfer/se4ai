@@ -2,6 +2,7 @@ import json
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 import pytest
 from sqlalchemy import event
@@ -11,25 +12,35 @@ from sqlalchemy.orm import sessionmaker
 from src.core.exceptions import DuplicatePDF
 from src.infrastructure.database.repositories.document_repository import DocumentRepository
 from src.infrastructure.database.repositories.seminar_repository import SeminarRepository
+from src.infrastructure.llm.llm_component import LLMComponent
 from src.infrastructure.objectstore.object_store import ObjectStore
 from src.modules.documents.document_component import DocumentComponent, DocumentNotFound
+from src.modules.rag.rag_component import RAGComponent
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
 PDF = (FIXTURES / "text.pdf").read_bytes()
 
 
 @pytest.fixture
-def upload_setup(session, tmp_path, anonymizer):
+def llm():
+    client = Mock(spec=LLMComponent, can_embed=True)
+    client.embed.side_effect = lambda texts: [[1.0, 0.0] for _ in texts]
+    return client
+
+
+@pytest.fixture
+def upload_setup(session, tmp_path, anonymizer, llm, store):
     seminar_id = SeminarRepository(session).create("SE4AI", "WS 2026/27").id
     session.commit()
     document_component = DocumentComponent(
-        sessionmaker(session.get_bind()), ObjectStore(tmp_path), anonymizer
+        sessionmaker(session.get_bind()), ObjectStore(tmp_path), anonymizer, RAGComponent(llm, store)
     )
     return document_component, seminar_id
 
 
-def test_upload_document(upload_setup, session, tmp_path):
+def test_upload_document(upload_setup, session, tmp_path, llm):
     document_component, seminar_id = upload_setup
+    llm.can_embed = False
     result = document_component.upload(seminar_id, BytesIO(PDF), "rag.pdf")
 
     document_repository = DocumentRepository(session)
@@ -40,6 +51,8 @@ def test_upload_document(upload_setup, session, tmp_path):
     assert version.document_id == document.id
     assert version.version_number == result.version_number == 1
     assert version.status == result.status == "ready"
+    assert version.index_status == result.index_status == "not_indexed"
+    llm.embed.assert_not_called()
     assert version.original_filename == "rag.pdf"
     assert version.file_size == len(PDF)
     assert version.file_hash == sha256(PDF).hexdigest()
@@ -68,11 +81,12 @@ def test_pdf_source_anchors(upload_setup, session):
     assert anchors[0].bounding_boxes[0] == pytest.approx([30, 37.312, 119.792, 53.312])
 
 
-def test_reprocess_version(upload_setup, session, tmp_path):
+def test_reprocess_version(upload_setup, session, tmp_path, store):
     document_component, seminar_id = upload_setup
     first = document_component.upload(seminar_id, BytesIO(PDF), "rag.pdf", student_name="Grundlagen")
     document_id, version_id = str(first.document_id), str(first.version_id)
     second = document_component.upload_version(document_id, BytesIO(PDF + b"\n"), "v2.pdf")
+    assert first.index_status == second.index_status == "indexed"
     repository = DocumentRepository(session)
     folder = tmp_path / seminar_id / document_id
     path = folder / version_id / "anonymized.json"
@@ -93,7 +107,25 @@ def test_reprocess_version(upload_setup, session, tmp_path):
     assert path.read_bytes() != previous
     assert [b["source_anchor_id"] for b in json.loads(path.read_bytes())] == [a.id for a in anchors]
     assert other.read_bytes() == unchanged
-    assert len(repository.get_source_anchors(str(second.version_id))) == 3
+    other_anchors = repository.get_source_anchors(str(second.version_id))
+    assert len(other_anchors) == 3
+    name = store.client.get_collections().collections[0].name
+    points, _ = store.client.scroll(name)
+    assert {p.payload["version_id"] for p in points} == {version_id, str(second.version_id)}
+    assert {a for p in points for a in p.payload["source_anchor_ids"]} == {
+        a.id for a in anchors + other_anchors
+    }
+
+
+def test_index_failure_keeps_pdf(upload_setup, llm):
+    document_component, seminar_id = upload_setup
+    llm.embed.side_effect = RuntimeError("Provider unavailable")
+    result = document_component.upload(seminar_id, BytesIO(PDF), "rag.pdf")
+    document_id = str(result.document_id)
+    version = document_component.get_versions(document_id)[0]
+    assert version.status == result.status == "ready"
+    assert version.index_status == result.index_status == "failed"
+    assert document_component.download(document_id)[0].read_bytes() == PDF
 
 
 def test_pdf_without_text(upload_setup, session):
@@ -166,12 +198,19 @@ def test_download_rejects_version_of_another_document(upload_setup):
         document_component.download(str(first.document_id), str(other.version_id))
 
 
-def test_delete_document(upload_setup, session, tmp_path):
+def test_delete_document(upload_setup, session, tmp_path, store):
     document_component, seminar_id = upload_setup
     result = document_component.upload(seminar_id, BytesIO(PDF), "rag.pdf")
     document_id, version_id = str(result.document_id), str(result.version_id)
 
+    with patch.object(store, "delete_document", side_effect=RuntimeError("Qdrant unavailable")):
+        with pytest.raises(RuntimeError, match="Qdrant unavailable"):
+            document_component.delete(document_id)
+    assert document_component.download(document_id)[0].read_bytes() == PDF
+
     document_component.delete(document_id)
+    name = store.client.get_collections().collections[0].name
+    assert store.client.count(name).count == 0
 
     document_repository = DocumentRepository(session)
     assert document_repository.get_by_id(document_id) is None
