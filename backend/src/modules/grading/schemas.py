@@ -1,3 +1,4 @@
+from collections.abc import Iterable
 from datetime import datetime
 from uuid import UUID
 
@@ -24,6 +25,20 @@ class AssessmentUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     items: list[AssessmentItemUpdate] = Field(min_length=1)
+
+
+class FinalAssessmentItemUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    criterion_id: UUID
+    final_points: StrictInt | None | MISSING = MISSING
+    final_comment: str | None | MISSING = MISSING
+
+
+class FinalAssessmentUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[FinalAssessmentItemUpdate] = Field(min_length=1)
 
 
 class Finding(BaseModel):
@@ -63,6 +78,8 @@ class AssessmentItemResponse(BaseModel):
     ai_points: int | None
     ai_reasoning: str | None
     ai_sources: list[AnonymizedBlock] | None
+    final_points: int | None
+    final_comment: str | None
 
     @computed_field
     @property
@@ -82,6 +99,16 @@ class AssessmentResponse(BaseModel):
     created_at: datetime
     submitted_at: datetime | None
     completed_at: datetime | None
+    finalized_at: datetime | None
+
+
+def _complete_total(points: Iterable[int | None]) -> int | None:
+    total = 0
+    for value in points:
+        if value is None:
+            return None
+        total += value
+    return total
 
 
 class AssessmentDetailResponse(AssessmentResponse):
@@ -98,12 +125,12 @@ class AssessmentDetailResponse(AssessmentResponse):
     @computed_field
     @property
     def ai_total_points(self) -> int | None:
-        total = 0
-        for item in self.items:
-            if item.ai_points is None:
-                return None
-            total += item.ai_points
-        return total
+        return _complete_total(item.ai_points for item in self.items)
+
+    @computed_field
+    @property
+    def final_total_points(self) -> int | None:
+        return _complete_total(item.final_points for item in self.items)
 
     @computed_field
     @property

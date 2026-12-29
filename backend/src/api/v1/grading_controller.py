@@ -16,6 +16,7 @@ from ...modules.grading.schemas import (
     AssessmentDetailResponse,
     AssessmentResponse,
     AssessmentUpdate,
+    FinalAssessmentUpdate,
 )
 
 router = APIRouter(tags=["Grading"])
@@ -75,3 +76,17 @@ def submit_assessment(request: Request, assessment_id: UUID) -> AssessmentDetail
 def generate_assessment(request: Request, assessment_id: UUID) -> AssessmentDetailResponse:
     with _grading(request) as grading:
         return grading.generate_assessment(str(assessment_id))
+
+
+@router.patch(ASSESSMENT + "/final", responses={404: {}, 409: {}})
+def update_final_assessment(
+    request: Request, assessment_id: UUID, data: FinalAssessmentUpdate
+) -> AssessmentDetailResponse:
+    with _grading(request) as grading:
+        return grading.update(str(assessment_id), data)
+
+
+@router.post(ASSESSMENT + "/finalize", responses={404: {}, 409: {}})
+def finalize_assessment(request: Request, assessment_id: UUID) -> AssessmentDetailResponse:
+    with _grading(request) as grading:
+        return grading.finalize(str(assessment_id))
