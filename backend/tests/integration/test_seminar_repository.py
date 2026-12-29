@@ -56,5 +56,6 @@ def test_evaluation_catalog_versions(session):
 
     assert (first.version_number, second.version_number, separate.version_number) == (1, 2, 1)
     assert seminars.get_latest_catalog(seminar.id) == second
+    assert seminars.get_latest_catalog(other.id) == separate
     assert seminars.get_catalogs(seminar.id) == [second, first]
     assert (first.criteria[0].max_points, second.criteria[0].max_points) == (10, 5)
