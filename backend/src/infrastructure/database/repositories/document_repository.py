@@ -101,14 +101,14 @@ class DocumentRepository:
     def update_index_status(self, version_id: str, status: str) -> None:
         self.session.get_one(DocumentVersion, version_id).index_status = status
 
-    def invalidate_indexes(self, document_id: str) -> list[str]:
+    def start_reprocessing(self, document_id: str) -> dict[str, str]:
         statement = (
             update(DocumentVersion)
             .where(DocumentVersion.document_id == document_id)
-            .values(index_status="not_indexed")
-            .returning(DocumentVersion.id)
+            .values(status="processing", index_status="not_indexed")
+            .returning(DocumentVersion.id, DocumentVersion.storage_key)
         )
-        return list(self.session.scalars(statement))
+        return dict(self.session.execute(statement).all())
 
     def create_source_anchors(self, anchors: list[SourceAnchor]) -> None:
         self.session.add_all(anchors)

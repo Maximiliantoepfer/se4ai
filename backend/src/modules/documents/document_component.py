@@ -77,7 +77,7 @@ class DocumentComponent:
             return DocumentDetailResponse.model_validate(document)
 
     def update(self, document_id: str, data: DocumentUpdateRequest) -> DocumentDetailResponse:
-        version_ids = []
+        version_files = {}
         with self.session_factory.begin() as session:
             repository = DocumentRepository(session)
             document = repository.get_by_id(document_id)
@@ -89,12 +89,15 @@ class DocumentComponent:
             if data.student_name is not MISSING and data.student_name != document.student_name:
                 document.student_name = data.student_name
                 if data.student_name is not None:
-                    version_ids = repository.invalidate_indexes(document_id)
+                    version_files = repository.start_reprocessing(document_id)
             session.flush()
             result = DocumentDetailResponse.model_validate(document)
 
-        for version_id in version_ids:
-            self.process_version(document_id, version_id)
+        for version_id, key in version_files.items():
+            try:
+                self._process_pdf(version_id, self.object_store.get_path(key))
+            except Exception as exc:
+                logging.warning("Reprocessing version %s failed: %s", version_id, type(exc).__name__)
         return result
 
     def get_versions(self, document_id: str) -> list[DocumentVersionResponse]:
