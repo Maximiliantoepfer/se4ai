@@ -1,6 +1,7 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session, contains_eager
 
+from ..database import utc_now
 from ..models import Assessment, AssessmentItem, DocumentVersion, EvaluationCatalog, EvaluationCriterion
 
 
@@ -9,7 +10,7 @@ class GradingRepository:
         self.session = session
 
     def begin_write(self) -> None:
-        # Lock before reading so a concurrent submission cannot invalidate a draft check.
+        # Lock before reading so a concurrent update cannot invalidate the status check.
         self.session.connection().exec_driver_sql("BEGIN IMMEDIATE")
 
     def create(self, version: DocumentVersion, catalog: EvaluationCatalog) -> Assessment:
@@ -24,6 +25,29 @@ class GradingRepository:
         self.session.add(assessment)
         self.session.flush()
         return assessment
+
+    def complete(
+        self,
+        assessment: Assessment,
+        results: list[dict],
+        *,
+        provider: str,
+        model: str,
+        prompt_version: str,
+    ) -> None:
+        by_criterion = {result["criterion_id"]: result for result in results}
+        for item in assessment.items:
+            result = by_criterion[item.criterion_id]
+            item.ai_points = result["points"]
+            item.ai_reasoning = result["reasoning"]
+            item.ai_sources = result["sources"]
+
+        assessment.ai_provider = provider
+        assessment.ai_model = model
+        assessment.prompt_version = prompt_version
+        assessment.completed_at = utc_now()
+        assessment.status = "completed"
+        self.session.flush()
 
     def get_by_id(self, assessment_id: str) -> Assessment | None:
         query = (

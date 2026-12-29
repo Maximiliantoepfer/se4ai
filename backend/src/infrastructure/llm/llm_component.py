@@ -12,6 +12,7 @@ class ContextWindowExceeded(ValueError):
 
 class LLMComponent:
     def __init__(self, settings: Settings):
+        self.provider = settings.ai_provider
         self.embedding_model = settings.embedding_model
         self.llm_model = settings.llm_model
         self.context_window = settings.llm_context_window
