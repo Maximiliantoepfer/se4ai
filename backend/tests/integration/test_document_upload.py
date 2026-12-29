@@ -21,6 +21,7 @@ from src.modules.documents.document_component import (
     DocumentComponent,
     DocumentNotFound,
     IndexNotReady,
+    VersionUnavailable,
 )
 from src.modules.documents.schemas import DocumentUpdateRequest
 from src.modules.rag.rag_component import RAGComponent
@@ -56,6 +57,7 @@ def test_upload_document(upload_setup, session, tmp_path, llm):
     version = document_repository.get_version(str(result.version_id))
     assert document.seminar_id == seminar_id
     assert document.title == "rag"
+    assert document.active_version_id == version.id
     assert version.document_id == document.id
     assert version.version_number == result.version_number == 1
     assert version.status == result.status == "ready"
@@ -106,7 +108,9 @@ def test_name_correction_reindexes_all_versions(upload_setup):
     document_id = str(first.document_id)
     second = documents.upload_version(document_id, BytesIO(PDF + b"\n"), "v2.pdf")
 
+    documents.update(document_id, DocumentUpdateRequest(active_version_id=first.version_id))
     documents.update(document_id, DocumentUpdateRequest(student_name="Grundlagen"))
+    assert documents.get_by_id(document_id).active_version_id == first.version_id
 
     for version in (first, second):
         hits = documents.search(document_id, str(version.version_id), "Fazit", 5)
@@ -181,6 +185,7 @@ def test_reprocess_version(upload_setup, session, tmp_path, store):
     previous = path.read_bytes()
     assert json.loads(previous)[0]["text"] == "<STUDENT>"
     document_component.process_version(document_id, version_id)
+    assert document_component.get_by_id(document_id).active_version_id == second.version_id
     anchors = repository.get_source_anchors(version_id)
     assert len(anchors) == 3
     assert path.read_bytes() != previous
@@ -217,6 +222,13 @@ def test_pdf_without_text(upload_setup, session):
     assert version.status == result.status == "failed"
     assert version.page_count == 1
     assert repository.get_source_anchors(version.id) == []
+    document_id = str(result.document_id)
+    assert document_component.get_by_id(document_id).active_version_id is None
+    with pytest.raises(VersionUnavailable):
+        document_component.download(document_id)
+    update = DocumentUpdateRequest(active_version_id=result.version_id)
+    with pytest.raises(VersionUnavailable):
+        document_component.update(document_id, update)
 
 
 def test_pdf_is_unique_per_seminar(upload_setup, session, tmp_path):
@@ -249,7 +261,7 @@ def test_upload_rollback(upload_setup, session, tmp_path):
     assert not list(tmp_path.rglob("*.pdf"))
 
 
-def test_document_versions(upload_setup):
+def test_document_versions(upload_setup, llm):
     document_component, seminar_id = upload_setup
     first = document_component.upload(seminar_id, BytesIO(PDF), "rag.pdf")
     document_id = str(first.document_id)
@@ -267,14 +279,29 @@ def test_document_versions(upload_setup):
     assert filename == "rag.pdf"
     assert path.read_bytes() == PDF
 
+    llm.embed.reset_mock()
+    for version, filename in ((first, "rag.pdf"), (second, "v2.pdf")):
+        update = DocumentUpdateRequest(active_version_id=version.version_id)
+        assert document_component.update(document_id, update).active_version_id == version.version_id
+        assert document_component.download(document_id)[1] == filename
+    llm.embed.assert_not_called()
 
-def test_download_rejects_version_of_another_document(upload_setup):
+    with (FIXTURES / "no_text.pdf").open("rb") as file:
+        failed = document_component.upload_version(document_id, file, "v3.pdf")
+    assert failed.status == "failed"
+    assert document_component.get_by_id(document_id).active_version_id == second.version_id
+
+
+def test_rejects_version_of_another_document(upload_setup):
     document_component, seminar_id = upload_setup
     first = document_component.upload(seminar_id, BytesIO(PDF), "rag.pdf")
     other = document_component.upload(seminar_id, BytesIO(PDF + b"\n"), "other.pdf")
 
     with pytest.raises(DocumentNotFound):
         document_component.download(str(first.document_id), str(other.version_id))
+    update = DocumentUpdateRequest(active_version_id=other.version_id)
+    with pytest.raises(DocumentNotFound):
+        document_component.update(str(first.document_id), update)
 
 
 def test_delete_document(upload_setup, session, tmp_path, store):

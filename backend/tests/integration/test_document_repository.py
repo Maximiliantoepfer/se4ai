@@ -30,15 +30,17 @@ def test_document_versions_and_sources(session):
         file_hash="b" * 64,
     )
     assert (first.version_number, second.version_number) == (1, 2)
+    assert document.last_version_number == 2
     assert second.status == "uploaded"
 
     boxes = [[10, 20, 80, 35]]
     anchor = SourceAnchor(document_version_id=second.id, page_number=2, bounding_boxes=boxes)
     document_repository.create_source_anchors([anchor])
     document_repository.update_version_status(second.id, "ready", page_count=3)
+    document_repository.set_active_version(second)
     session.commit()
 
-    assert document_repository.get_latest_version(document.id) == second
+    assert document_repository.get_active_version(document.id) == second
     assert document_repository.get_version(second.id).status == "ready"
     assert document_repository.get_source_anchors(first.id) == []
     assert document_repository.get_source_anchors(second.id)[0].bounding_boxes == boxes
