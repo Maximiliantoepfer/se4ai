@@ -92,6 +92,26 @@ def upload_version(request: Request, document_id: UUID, file: UploadFile) -> Doc
         )
 
 
+@router.delete(
+    "/documents/{document_id}/versions/{version_id}",
+    status_code=204,
+    responses={404: {}, 409: {}, 503: {}},
+)
+def delete_version(request: Request, document_id: UUID, version_id: UUID) -> Response:
+    """Löscht eine inaktive Version samt PDF, Textblöcken, Quellenankern und Vektoren."""
+    try:
+        request.app.state.document_component.delete_version(str(document_id), str(version_id))
+    except DocumentNotFound as exc:
+        raise HTTPException(404, "Dokumentversion nicht gefunden.") from exc
+    except VersionUnavailable as exc:
+        raise HTTPException(
+            409, "Die Version ist aktiv, die einzige oder wird gerade verarbeitet."
+        ) from exc
+    except SearchUnavailable as exc:
+        raise HTTPException(503, "Vektorspeicher nicht verfügbar.") from exc
+    return Response(status_code=204)
+
+
 @router.post("/documents/{document_id}/versions/{version_id}/process", responses={404: {}})
 def process_version(request: Request, document_id: UUID, version_id: UUID) -> DocumentUploadResponse:
     try:
