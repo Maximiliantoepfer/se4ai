@@ -10,10 +10,10 @@ title Randnotiz - C4 Level 1: Systemkontext\nKI-Co-Writer für Gutachten zu Semi
 
 Person(teacher, "Lehrperson", "Bewertet Seminararbeiten\neigenständig, prüft\nKI-Vorschläge und gibt\nGutachten frei.")
 System(app, "Randnotiz", "Unterstützt die\nkriteriengebundene\nBegutachtung mit\nQuellenbelegen und\nKI-Vorschlägen. Die Lehrperson\nentscheidet über das Gutachten.")
-System_Ext(llm, "LLM-API", "Vom Auftraggeber\nbereitgestelltes LLM für\nbegründete Einschätzungen und\nTextvorschläge.")
+System_Ext(llm, "LLM-API", "Vom Auftraggeber bereitgestellte\nSprach- und Embedding-Modelle.")
 
-Rel(teacher, app, "Nutzt (Begutachtet\nSeminararbeiten anhand\neigener Kriterien und\nprüft Vorschläge)")
-Rel(app, llm, "Fordert quellengebundene\nEinschätzungen und\nFormulierungsvorschläge\nan")
+Rel(teacher, app, "Lädt Arbeiten hoch, bewertet\nsie anhand eigener Kriterien\nund prüft KI-Vorschläge")
+Rel(app, llm, "Fordert Embeddings,\nbegründete Einschätzungen\nund Textvorschläge an")
 
 SHOW_LEGEND()
 @enduml
