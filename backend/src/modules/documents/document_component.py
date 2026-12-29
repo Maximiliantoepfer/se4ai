@@ -44,6 +44,10 @@ class DocumentNotFound(RandnotizError):
     pass
 
 
+class VersionUnavailable(RandnotizError):
+    pass
+
+
 class IndexNotReady(RandnotizError):
     pass
 
@@ -84,6 +88,13 @@ class DocumentComponent:
             if document is None:
                 raise DocumentNotFound
 
+            if data.active_version_id is not MISSING:
+                version = repository.get_version(str(data.active_version_id))
+                if version is None or version.document_id != document_id:
+                    raise DocumentNotFound
+                if version.status != "ready":
+                    raise VersionUnavailable
+                repository.set_active_version(version)
             if data.title is not MISSING:
                 document.title = data.title
             if data.student_name is not MISSING and data.student_name != document.student_name:
@@ -146,12 +157,13 @@ class DocumentComponent:
 
     def download(self, document_id: str, version_id: str | None = None) -> tuple[Path, str]:
         with self.session_factory() as session:
-            document_repository = DocumentRepository(session)
-            version = (
-                document_repository.get_version(version_id)
-                if version_id is not None
-                else document_repository.get_latest_version(document_id)
-            )
+            repository = DocumentRepository(session)
+            if version_id is None:
+                version = repository.get_active_version(document_id)
+                if version is None and repository.get_by_id(document_id) is not None:
+                    raise VersionUnavailable
+            else:
+                version = repository.get_version(version_id)
             if version is None or version.document_id != document_id:
                 raise DocumentNotFound
 
@@ -244,7 +256,7 @@ class DocumentComponent:
                 self.object_store.delete(key)
             raise
 
-        return self._process_pdf(version_id, self.object_store.get_path(key))
+        return self._process_pdf(version_id, self.object_store.get_path(key), activate_on_success=True)
 
     def _anonymize(
         self, version_id: str, pages: list[list[TextBlock]], student_name: str | None
@@ -272,7 +284,9 @@ class DocumentComponent:
                 )
         return anchors, blocks
 
-    def _process_pdf(self, version_id: str, path: Path) -> DocumentUploadResponse:
+    def _process_pdf(
+        self, version_id: str, path: Path, *, activate_on_success: bool = False
+    ) -> DocumentUploadResponse:
         with self.session_factory() as session:
             document_repository = DocumentRepository(session)
             try:
@@ -286,6 +300,8 @@ class DocumentComponent:
                 version = document_repository.update_version_status(
                     version_id, status, len(pages) or None
                 )
+                if activate_on_success and status == "ready":
+                    document_repository.set_active_version(version)
                 if blocks and self.rag_component.can_index:
                     document_repository.update_index_status(version_id, "indexing")
                 seminar_id, document_id = version.seminar_id, version.document_id

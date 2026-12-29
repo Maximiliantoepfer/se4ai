@@ -10,6 +10,7 @@ class DocumentResponse(BaseModel):
     id: UUID
     seminar_id: UUID
     title: str
+    active_version_id: UUID | None
 
 
 class DocumentDetailResponse(DocumentResponse):
@@ -22,6 +23,9 @@ class DocumentUpdateRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
     title: str | MISSING = Field(default=MISSING, min_length=1)
+    active_version_id: UUID | MISSING = Field(
+        default=MISSING, description="Verarbeitete Version für den Standarddownload auswählen."
+    )
     student_name: str | None | MISSING = Field(
         default=MISSING,
         min_length=1,

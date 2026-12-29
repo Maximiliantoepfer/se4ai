@@ -12,6 +12,7 @@ from ...modules.documents.document_component import (
     IndexNotReady,
     InvalidPDF,
     SeminarNotFound,
+    VersionUnavailable,
 )
 from ...modules.documents.schemas import (
     DocumentDetailResponse,
@@ -63,14 +64,16 @@ def get_document(request: Request, document_id: UUID) -> DocumentDetailResponse:
         raise HTTPException(404, "Dokument nicht gefunden.") from exc
 
 
-@router.patch("/documents/{document_id}", responses={404: {}})
+@router.patch("/documents/{document_id}", responses={404: {}, 409: {}})
 def update_document(
     request: Request, document_id: UUID, data: DocumentUpdateRequest
 ) -> DocumentDetailResponse:
     try:
         return request.app.state.document_component.update(str(document_id), data)
     except DocumentNotFound as exc:
-        raise HTTPException(404, "Dokument oder PDF nicht gefunden.") from exc
+        raise HTTPException(404, "Dokument oder Version nicht gefunden.") from exc
+    except VersionUnavailable as exc:
+        raise HTTPException(409, "Nur erfolgreich verarbeitete Versionen sind aktivierbar.") from exc
 
 
 @router.get("/documents/{document_id}/versions", responses={404: {}})
@@ -136,17 +139,20 @@ def _handle_upload_errors():
 @router.get(
     "/documents/{document_id}/file",
     response_class=FileResponse,
-    responses={200: {"content": {"application/pdf": {}}}, 404: {}},
+    responses={200: {"content": {"application/pdf": {}}}, 404: {}, 409: {}},
 )
 def download_document(
     request: Request, document_id: UUID, version_id: UUID | None = None
 ) -> FileResponse:
+    """Lädt die aktive Version oder die angegebene Version herunter."""
     try:
         path, filename = request.app.state.document_component.download(
             str(document_id), str(version_id) if version_id else None
         )
     except DocumentNotFound as exc:
         raise HTTPException(404, "Dokument oder PDF nicht gefunden.") from exc
+    except VersionUnavailable as exc:
+        raise HTTPException(409, "Keine aktive Dokumentversion.") from exc
     return FileResponse(path, media_type="application/pdf", filename=filename)
 
 

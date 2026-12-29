@@ -1,4 +1,4 @@
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
@@ -37,10 +37,11 @@ class DocumentRepository:
         file_hash: str,
         version_id: str | None = None,
     ) -> DocumentVersion:
-        next_number = (
-            select(func.coalesce(func.max(DocumentVersion.version_number), 0) + 1)
-            .where(DocumentVersion.document_id == document.id)
-            .scalar_subquery()
+        next_number = self.session.scalar(
+            update(Document)
+            .where(Document.id == document.id)
+            .values(last_version_number=Document.last_version_number + 1)
+            .returning(Document.last_version_number)
         )
         statement = (
             insert(DocumentVersion)
@@ -68,23 +69,29 @@ class DocumentRepository:
     def get_student_name(self, version_id: str) -> str | None:
         query = (
             select(Document.student_name)
-            .join(DocumentVersion)
+            .join(DocumentVersion, DocumentVersion.document_id == Document.id)
             .where(DocumentVersion.id == version_id)
         )
         return self.session.scalar(query)
 
-    def _versions_query(self, document_id: str):
-        return (
+    def get_versions(self, document_id: str) -> list[DocumentVersion]:
+        query = (
             select(DocumentVersion)
             .where(DocumentVersion.document_id == document_id)
             .order_by(DocumentVersion.version_number.desc())
         )
+        return list(self.session.scalars(query))
 
-    def get_versions(self, document_id: str) -> list[DocumentVersion]:
-        return list(self.session.scalars(self._versions_query(document_id)))
+    def get_active_version(self, document_id: str) -> DocumentVersion | None:
+        query = (
+            select(DocumentVersion)
+            .join(Document, Document.active_version_id == DocumentVersion.id)
+            .where(Document.id == document_id)
+        )
+        return self.session.scalar(query)
 
-    def get_latest_version(self, document_id: str) -> DocumentVersion | None:
-        return self.session.scalar(self._versions_query(document_id).limit(1))
+    def set_active_version(self, version: DocumentVersion) -> None:
+        self.session.get_one(Document, version.document_id).active_version_id = version.id
 
     def update_version_status(
         self, version_id: str, status: str, page_count: int | None = None
