@@ -5,6 +5,7 @@ from .api.v1 import document_controller, seminar_controller
 from .core.config import Settings
 from .core.logging import configure_logging
 from .infrastructure.database.database import create_db_engine
+from .infrastructure.llm.llm_component import LLMComponent
 from .infrastructure.objectstore.object_store import ObjectStore
 from .modules.documents.anonymizer import Anonymizer
 from .modules.documents.document_component import DocumentComponent
@@ -15,6 +16,7 @@ configure_logging(settings.log_level)
 
 app = FastAPI(title="Randnotiz API", version="0.1.0")
 app.state.session_factory = sessionmaker(create_db_engine(settings.database_url))
+app.state.llm_component = LLMComponent(settings)
 app.state.seminar_component = SeminarComponent(app.state.session_factory)
 app.state.document_component = DocumentComponent(
     app.state.session_factory, ObjectStore(), Anonymizer()
