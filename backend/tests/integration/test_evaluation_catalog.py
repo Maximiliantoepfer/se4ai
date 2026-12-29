@@ -21,6 +21,34 @@ def _catalogs_url(client, name="SE4AI"):
     return f"/api/v1/seminars/{seminar.json()['seminar_id']}/catalogs"
 
 
+@pytest.fixture
+def catalog():
+    criterion = {"name": "Methodik", "description": "Auswahl begründen", "max_points": 5}
+    return {"name": "Kriterien", "criteria": [criterion]}
+
+
+def test_create_and_update_catalog(client, catalog):
+    url = _catalogs_url(client)
+    first = client.post(url, json=catalog)
+    assert first.status_code == 201
+
+    catalog["criteria"][0]["max_points"] = 10
+    assert client.post(url, json=catalog).json()["version_number"] == 2
+    assert client.get(f"{url}/latest").json()["criteria"][0]["max_points"] == 10
+    assert client.get(f"{url}/{first.json()['id']}").json()["criteria"][0]["max_points"] == 5
+
+
+def test_reuse_catalog(client, catalog):
+    source = _catalogs_url(client)
+    target = _catalogs_url(client, "Datenbanken")
+    original = client.post(source, json=catalog).json()
+    copy = client.post(target, json=catalog).json()
+
+    assert copy["id"] != original["id"]
+    assert copy["version_number"] == 1
+    assert client.get(f"{target}/latest").json()["criteria"][0]["name"] == "Methodik"
+
+
 def test_import_catalog(client):
     url = _catalogs_url(client)
     csv = "Kriterium;Beschreibung;Maximalpunkte\nMethodik;Auswahl begründen;5"
