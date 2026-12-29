@@ -304,6 +304,43 @@ def test_rejects_version_of_another_document(upload_setup):
         document_component.update(str(first.document_id), update)
 
 
+def test_delete_version(upload_setup, session, store):
+    documents, seminar_id = upload_setup
+    first = documents.upload(seminar_id, BytesIO(PDF), "v1.pdf")
+    document_id = str(first.document_id)
+    second = documents.upload_version(document_id, BytesIO(PDF + b"\n"), "v2.pdf")
+    version_id = str(second.version_id)
+    folder = documents.download(document_id)[0].parent
+    documents.update(document_id, DocumentUpdateRequest(active_version_id=first.version_id))
+
+    documents.delete_version(document_id, version_id)
+
+    repository = DocumentRepository(session)
+    assert not folder.exists()
+    assert repository.get_version(version_id) is None
+    assert repository.get_source_anchors(version_id) == []
+    assert not store.search(seminar_id, document_id, version_id, [1.0, 0.0], 5)
+    assert documents.download(document_id)[0].read_bytes() == PDF
+    assert documents.search(document_id, str(first.version_id), "Fazit", 5)
+    assert documents.upload_version(document_id, BytesIO(PDF + b"\n"), "v3.pdf").version_number == 3
+
+
+def test_delete_version_rejects_protected_or_foreign_versions(upload_setup):
+    documents, seminar_id = upload_setup
+    first = documents.upload(seminar_id, BytesIO(PDF), "v1.pdf")
+    document_id = str(first.document_id)
+    active = documents.upload_version(document_id, BytesIO(PDF + b"\n"), "v2.pdf")
+    with (FIXTURES / "no_text.pdf").open("rb") as file:
+        only = documents.upload(seminar_id, file, "no_text.pdf")
+
+    with pytest.raises(VersionUnavailable):
+        documents.delete_version(document_id, str(active.version_id))
+    with pytest.raises(VersionUnavailable):
+        documents.delete_version(str(only.document_id), str(only.version_id))
+    with pytest.raises(DocumentNotFound):
+        documents.delete_version(document_id, str(only.version_id))
+
+
 def test_delete_document(upload_setup, session, tmp_path, store):
     document_component, seminar_id = upload_setup
     result = document_component.upload(seminar_id, BytesIO(PDF), "rag.pdf")
