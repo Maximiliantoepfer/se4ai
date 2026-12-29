@@ -190,3 +190,41 @@ def test_retry_after_failed_generation(draft, submitted):
     assert result["status"] == "submitted" and result["completed_at"] is None
     assert all(item["ai_points"] is None for item in result["items"])
     assert client.post(f"{url}/generate").json()["status"] == "completed"
+
+
+def test_finalize_assessment(draft, submitted):
+    client, _, data = draft
+    grading, _, _ = submitted
+    url = f"/api/v1/assessments/{data['id']}"
+    generate = grading.llm_component.generate_structured
+    generate.return_value = CriterionRating(points=6, reasoning="Gut", block_indices=[0])
+    first = client.post(f"{url}/generate").json()["items"][0]
+    assert first["final_points"] == 5 and first["final_comment"] == "Nur intern"
+
+    change = {"criterion_id": first["criterion_id"], "final_points": 7, "final_comment": "Überzeugend"}
+    assert client.patch(f"{url}/final", json={"items": [change]}).status_code == 200
+    result = client.post(f"{url}/finalize").json()
+    assert result["status"] == "completed" and result["finalized_at"]
+    assert result["items"][0] == first | change
+    assert result["final_total_points"] == 12
+    assert client.get(url).json() == result
+    assert client.patch(f"{url}/final", json={"items": [change]}).status_code == 409
+    assert client.post(f"{url}/finalize").status_code == 409
+
+
+def test_rejects_invalid_or_locked_final_assessment(draft, submitted):
+    client, _, data = draft
+    grading, _, _ = submitted
+    url = f"/api/v1/assessments/{data['id']}"
+    change = {"criterion_id": data["items"][0]["criterion_id"], "final_points": 9}
+    assert client.patch(f"{url}/final", json={"items": [change]}).status_code == 409
+    assert client.post(f"{url}/finalize").status_code == 409
+
+    generate = grading.llm_component.generate_structured
+    generate.return_value = CriterionRating(points=None, reasoning="Fehlt", block_indices=[])
+    client.post(f"{url}/generate")
+    assert client.patch(f"{url}/final", json={"items": [change]}).status_code == 422
+    change["final_points"] = None
+    assert client.patch(f"{url}/final", json={"items": [change | {"reviewer_points": 1}]}).status_code == 422
+    assert client.patch(f"{url}/final", json={"items": [change]}).json()["final_total_points"] is None
+    assert client.post(f"{url}/finalize").status_code == 409
