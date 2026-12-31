@@ -12,8 +12,8 @@ from src.infrastructure.database.repositories.document_repository import Documen
 from src.infrastructure.database.repositories.seminar_repository import SeminarRepository
 from src.infrastructure.llm.llm_component import ContextWindowExceeded
 from src.modules.documents.schemas import AnonymizedBlock, SourceAnchorResponse
-from src.modules.grading.grading_component import GradingComponent, GradingUnavailable
-from src.modules.grading.schemas import CriterionRating, CriterionSummary, Finding
+from src.modules.grading.grading_component import GradingComponent, GradingConflict, GradingUnavailable
+from src.modules.grading.schemas import CriterionRating, CriterionSummary, Finding, GeneratedReport
 
 
 @pytest.fixture
@@ -228,3 +228,61 @@ def test_rejects_invalid_or_locked_final_assessment(draft, submitted):
     assert client.patch(f"{url}/final", json={"items": [change | {"reviewer_points": 1}]}).status_code == 422
     assert client.patch(f"{url}/final", json={"items": [change]}).json()["final_total_points"] is None
     assert client.post(f"{url}/finalize").status_code == 409
+
+
+@pytest.fixture
+def assessed(submitted, anonymizer):
+    grading, data, blocks = submitted
+    grading.document_component.anonymizer = anonymizer
+    generate = grading.llm_component.generate_structured
+    generate.side_effect = [
+        CriterionRating(points=6, reasoning="Belegt", block_indices=[2, 0]),
+        CriterionRating(points=None, reasoning="Belege fehlen", block_indices=[]),
+    ]
+    grading.generate_assessment(data["id"])
+    generate.reset_mock(side_effect=True)
+    return grading, data["id"], blocks, generate
+
+
+def test_generate_report(draft, assessed):
+    client, _, data = draft
+    grading, assessment_id, blocks, generate = assessed
+    change = {
+        "criterion_id": data["items"][0]["criterion_id"],
+        "final_points": 7,
+        "final_comment": "Gut, a@test.de",
+    }
+    client.patch(f"/api/v1/assessments/{assessment_id}/final", json={"items": [change]})
+    grading.finalize(assessment_id)
+    generate.return_value = GeneratedReport(
+        sections=[
+            {"criterion_index": 1, "text": "Belege fehlen.", "source_indices": []},
+            {"criterion_index": 0, "text": "Gut begründet.", "source_indices": [0]},
+        ]
+    )
+
+    report = grading.generate_report(assessment_id)
+    first = json.loads(generate.call_args.args[1])["criteria"][0]
+    assert first["final_points"] == 7 and first["final_comment"] == "Gut, <EMAIL_ADDRESS>"
+    assert str(report.sections[0].criterion_id) == change["criterion_id"]
+    assert report.sections[0].source_anchor_ids == [blocks[2].source_anchor.id]
+    assert report.sections[0].edited_text is None and report.finalized_at is None
+    assert grading.generate_report(assessment_id) == report
+    generate.assert_called_once()
+
+
+def test_rejects_invalid_report(assessed):
+    grading, assessment_id, _, generate = assessed
+    with pytest.raises(GradingConflict):
+        grading.generate_report(assessment_id)
+    generate.assert_not_called()
+
+    grading.finalize(assessment_id)
+    generate.return_value = GeneratedReport(
+        sections=[
+            {"criterion_index": 0, "text": "Gut.", "source_indices": [0]},
+            {"criterion_index": 1, "text": "Fremder Beleg.", "source_indices": [0]},
+        ]
+    )
+    with pytest.raises(GradingUnavailable):
+        grading.generate_report(assessment_id)
