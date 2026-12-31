@@ -264,6 +264,10 @@ def test_generate_report(draft, assessed):
     report = grading.generate_report(assessment_id)
     first = json.loads(generate.call_args.args[1])["criteria"][0]
     assert first["final_points"] == 7 and first["final_comment"] == "Gut, <EMAIL_ADDRESS>"
+    assert first["ai_sources"] == [
+        {"source_index": 0, "text": blocks[2].text},
+        {"source_index": 1, "text": blocks[0].text},
+    ]
     assert str(report.sections[0].criterion_id) == change["criterion_id"]
     assert report.sections[0].source_anchor_ids == [blocks[2].source_anchor.id]
     assert report.sections[0].edited_text is None and report.finalized_at is None
@@ -271,21 +275,34 @@ def test_generate_report(draft, assessed):
     generate.assert_called_once()
 
 
-def test_rejects_invalid_report(assessed):
+def test_corrects_invalid_report_sources(assessed):
+    grading, assessment_id, blocks, generate = assessed
+    grading.finalize(assessment_id)
+    draft = generate.return_value
+    draft.sections[1].source_indices = [2]
+    correction = GeneratedReport(sections=[{"criterion_index": 0, "text": "Neu", "source_indices": [1]}])
+    generate.side_effect = [draft, correction]
+
+    report = grading.generate_report(assessment_id)
+    assert [c["criterion_index"] for c in json.loads(generate.call_args.args[1])["criteria"]] == [0]
+    assert report.sections[0].ai_text == "Gut begründet."
+    assert report.sections[0].source_anchor_ids == [blocks[0].source_anchor.id]
+
+
+def test_rejects_invalid_report(draft, assessed):
+    client, _, _ = draft
     grading, assessment_id, _, generate = assessed
     with pytest.raises(GradingConflict):
         grading.generate_report(assessment_id)
     generate.assert_not_called()
 
     grading.finalize(assessment_id)
-    generate.return_value = GeneratedReport(
-        sections=[
-            {"criterion_index": 0, "text": "Gut.", "source_indices": [0]},
-            {"criterion_index": 1, "text": "Fremder Beleg.", "source_indices": [0]},
-        ]
-    )
-    with pytest.raises(GradingUnavailable):
-        grading.generate_report(assessment_id)
+    generate.return_value.sections[0].source_indices = [0]
+    generate.return_value.sections[1].source_indices = [-1]
+    url = f"/api/v1/assessments/{assessment_id}/report"
+    assert client.post(f"{url}/generate").status_code == 503
+    assert generate.call_count == 2
+    assert client.get(url).status_code == 404
 
 
 @pytest.fixture
