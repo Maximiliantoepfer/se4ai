@@ -241,6 +241,12 @@ def assessed(submitted, anonymizer):
     ]
     grading.generate_assessment(data["id"])
     generate.reset_mock(side_effect=True)
+    generate.return_value = GeneratedReport(
+        sections=[
+            {"criterion_index": 1, "text": "Belege fehlen.", "source_indices": []},
+            {"criterion_index": 0, "text": "Gut begründet.", "source_indices": [0]},
+        ]
+    )
     return grading, data["id"], blocks, generate
 
 
@@ -254,12 +260,6 @@ def test_generate_report(draft, assessed):
     }
     client.patch(f"/api/v1/assessments/{assessment_id}/final", json={"items": [change]})
     grading.finalize(assessment_id)
-    generate.return_value = GeneratedReport(
-        sections=[
-            {"criterion_index": 1, "text": "Belege fehlen.", "source_indices": []},
-            {"criterion_index": 0, "text": "Gut begründet.", "source_indices": [0]},
-        ]
-    )
 
     report = grading.generate_report(assessment_id)
     first = json.loads(generate.call_args.args[1])["criteria"][0]
@@ -286,3 +286,43 @@ def test_rejects_invalid_report(assessed):
     )
     with pytest.raises(GradingUnavailable):
         grading.generate_report(assessment_id)
+
+
+@pytest.fixture
+def report(draft, assessed):
+    client, _, _ = draft
+    grading, assessment_id, _, _ = assessed
+    grading.finalize(assessment_id)
+    url = f"/api/v1/assessments/{assessment_id}/report"
+    response = client.post(f"{url}/generate")
+    assert response.status_code == 200
+    return client, url, response.json()
+
+
+def test_finalize_review_report(report):
+    client, url, original = report
+    first, second = original["sections"]
+    change = {"criterion_id": first["criterion_id"], "edited_text": "Eigene Begründung."}
+    other = {"criterion_id": second["criterion_id"], "edited_text": "Zweiter Abschnitt."}
+    edited = client.patch(url, json={"sections": [change, other]}).json()
+    assert edited["sections"] == [first | change, second | other]
+    other["edited_text"] = None
+    assert client.patch(url, json={"sections": [other]}).status_code == 200
+    result = client.post(f"{url}/finalize").json()
+    assert result["finalized_at"]
+    assert result["sections"] == [first | change, second]
+    assert client.get(url).json() == result
+
+
+def test_rejects_invalid_or_locked_review_report(report):
+    client, url, original = report
+    change = {"criterion_id": original["sections"][0]["criterion_id"], "edited_text": "Überarbeitet"}
+    unknown = {"criterion_id": str(uuid4()), "edited_text": "Unbekannt"}
+    assert client.patch(url, json={"sections": [change, unknown]}).status_code == 422
+    assert client.patch(url, json={"sections": [change, change]}).status_code == 422
+    assert client.patch(url, json={"sections": [change | {"edited_text": " "}]}).status_code == 422
+    assert client.patch(url, json={"sections": [change | {"ai_text": "Neu"}]}).status_code == 422
+    assert client.get(url).json() == original
+    assert client.post(f"{url}/finalize").status_code == 200
+    assert client.patch(url, json={"sections": [change]}).status_code == 409
+    assert client.post(f"{url}/finalize").status_code == 409
