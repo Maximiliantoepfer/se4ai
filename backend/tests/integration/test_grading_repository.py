@@ -1,4 +1,5 @@
 import pytest
+from sqlalchemy.exc import IntegrityError
 
 from src.infrastructure.database.repositories.document_repository import DocumentRepository
 from src.infrastructure.database.repositories.grading_repository import GradingRepository
@@ -35,3 +36,41 @@ def test_rejects_catalog_from_another_seminar(session, version):
     catalog = seminars.create_catalog(other.id, "B", load_default_catalog())
     with pytest.raises(ValueError, match="same seminar"):
         GradingRepository(session).create(version, catalog)
+
+
+@pytest.fixture
+def report_data(session, version):
+    catalog = SeminarRepository(session).create_catalog(version.seminar_id, "A", load_default_catalog())
+    assessment = GradingRepository(session).create(version, catalog)
+    return {
+        "assessment_id": assessment.id,
+        "sections": [
+            {
+                "criterion_id": assessment.items[0].criterion_id,
+                "ai_text": "Gut begründet.",
+                "edited_text": None,
+                "source_anchor_ids": [],
+            }
+        ],
+        "provider": "test",
+        "model": "test-model",
+        "prompt_version": "v1",
+    }
+
+
+def test_create_review_report(session, report_data):
+    grading = GradingRepository(session)
+    grading.create_report(**report_data)
+    session.commit()
+
+    report = grading.get_report(report_data["assessment_id"])
+    assert report.sections == report_data["sections"]
+    assert (report.ai_provider, report.ai_model, report.prompt_version) == ("test", "test-model", "v1")
+    assert report.created_at and report.finalized_at is None
+
+
+def test_rejects_duplicate_review_report(session, report_data):
+    grading = GradingRepository(session)
+    grading.create_report(**report_data)
+    with pytest.raises(IntegrityError, match="review_reports.assessment_id"):
+        grading.create_report(**report_data)
