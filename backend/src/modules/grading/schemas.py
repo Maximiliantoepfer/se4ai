@@ -83,6 +83,19 @@ class GeneratedReport(BaseModel):
     sections: list[GeneratedReportSection]
 
 
+class ReviewReportSectionUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    criterion_id: UUID
+    edited_text: str | None = Field(min_length=1)
+
+
+class ReviewReportUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sections: list[ReviewReportSectionUpdate] = Field(min_length=1)
+
+
 class ReviewReportSection(BaseModel):
     criterion_id: UUID
     ai_text: str

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from ...core.exceptions import RandnotizError
 from ...infrastructure.database.database import utc_now
-from ...infrastructure.database.models import Assessment, DocumentVersion, EvaluationCriterion
+from ...infrastructure.database.models import Assessment, DocumentVersion, EvaluationCriterion, ReviewReport
 from ...infrastructure.database.repositories.document_repository import DocumentRepository
 from ...infrastructure.database.repositories.grading_repository import GradingRepository
 from ...infrastructure.database.repositories.seminar_repository import SeminarRepository
@@ -29,6 +29,7 @@ from .schemas import (
     GeneratedReportSection,
     ReviewReportResponse,
     ReviewReportSection,
+    ReviewReportUpdate,
 )
 
 PROMPT_VERSION = "v2"
@@ -110,6 +111,18 @@ def _assessment(
         if assessment.finalized_at is not None:
             raise GradingConflict("Die finale Bewertung wurde bereits bestätigt.")
     return assessment
+
+
+def _report(session: Session, assessment_id: str, *, edit: bool = False) -> ReviewReport:
+    repository = GradingRepository(session)
+    if edit:
+        repository.begin_write()
+    report = repository.get_report(assessment_id)
+    if report is None:
+        raise GradingNotFound("Gutachten nicht gefunden.")
+    if edit and report.finalized_at is not None:
+        raise GradingConflict("Das Gutachten wurde bereits freigegeben.")
+    return report
 
 
 class GradingComponent:
@@ -306,6 +319,29 @@ class GradingComponent:
                 raise ValueError("Unbekannter Quellenbeleg in der Zusammenfassung.")
             findings.extend(summary.findings)
         return findings
+
+    def get_report(self, assessment_id: str) -> ReviewReportResponse:
+        with self.session_factory() as session:
+            return ReviewReportResponse.model_validate(_report(session, assessment_id))
+
+    def update_report(self, assessment_id: str, data: ReviewReportUpdate) -> ReviewReportResponse:
+        with self.session_factory.begin() as session:
+            report = _report(session, assessment_id, edit=True)
+            sections = [section.copy() for section in report.sections]
+            by_id = {section["criterion_id"]: section for section in sections}
+            for change in data.sections:
+                section = by_id.pop(str(change.criterion_id), None)
+                if section is None:
+                    raise InvalidAssessment("Unbekanntes oder doppeltes Kriterium.")
+                section["edited_text"] = change.edited_text
+            report.sections = sections
+            return ReviewReportResponse.model_validate(report)
+
+    def finalize_report(self, assessment_id: str) -> ReviewReportResponse:
+        with self.session_factory.begin() as session:
+            report = _report(session, assessment_id, edit=True)
+            report.finalized_at = utc_now()
+            return ReviewReportResponse.model_validate(report)
 
     def generate_report(self, assessment_id: str) -> ReviewReportResponse:
         with self._generation(assessment_id, "Gutachtenerstellung"):

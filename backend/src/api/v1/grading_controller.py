@@ -17,11 +17,14 @@ from ...modules.grading.schemas import (
     AssessmentResponse,
     AssessmentUpdate,
     FinalAssessmentUpdate,
+    ReviewReportResponse,
+    ReviewReportUpdate,
 )
 
 router = APIRouter(tags=["Grading"])
 ASSESSMENTS = "/documents/{document_id}/versions/{version_id}/assessments"
 ASSESSMENT = "/assessments/{assessment_id}"
+REPORT = ASSESSMENT + "/report"
 
 
 @contextmanager
@@ -90,3 +93,29 @@ def update_final_assessment(
 def finalize_assessment(request: Request, assessment_id: UUID) -> AssessmentDetailResponse:
     with _grading(request) as grading:
         return grading.finalize(str(assessment_id))
+
+
+@router.post(REPORT + "/generate", responses={404: {}, 409: {}, 503: {}})
+def generate_report(request: Request, assessment_id: UUID) -> ReviewReportResponse:
+    with _grading(request) as grading:
+        return grading.generate_report(str(assessment_id))
+
+
+@router.get(REPORT, responses={404: {}})
+def get_report(request: Request, assessment_id: UUID) -> ReviewReportResponse:
+    with _grading(request) as grading:
+        return grading.get_report(str(assessment_id))
+
+
+@router.patch(REPORT, responses={404: {}, 409: {}})
+def update_report(
+    request: Request, assessment_id: UUID, data: ReviewReportUpdate
+) -> ReviewReportResponse:
+    with _grading(request) as grading:
+        return grading.update_report(str(assessment_id), data)
+
+
+@router.post(REPORT + "/finalize", responses={404: {}, 409: {}})
+def finalize_report(request: Request, assessment_id: UUID) -> ReviewReportResponse:
+    with _grading(request) as grading:
+        return grading.finalize_report(str(assessment_id))
