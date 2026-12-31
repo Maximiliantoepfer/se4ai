@@ -69,6 +69,52 @@ class GeneratedAssessmentItem(BaseModel):
     sources: list[AnonymizedBlock]
 
 
+class GeneratedReportSection(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+
+    criterion_index: int
+    text: str = Field(min_length=1)
+    source_indices: list[int]
+
+
+class GeneratedReport(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sections: list[GeneratedReportSection]
+
+
+class ReviewReportSectionUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    criterion_id: UUID
+    edited_text: str | None = Field(min_length=1)
+
+
+class ReviewReportUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sections: list[ReviewReportSectionUpdate] = Field(min_length=1)
+
+
+class ReviewReportSection(BaseModel):
+    criterion_id: UUID
+    ai_text: str
+    edited_text: str | None = None
+    source_anchor_ids: list[UUID]
+
+
+class ReviewReportResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    assessment_id: UUID
+    sections: list[ReviewReportSection]
+    ai_provider: str
+    ai_model: str
+    prompt_version: str
+    created_at: datetime
+    finalized_at: datetime | None
+
+
 class AssessmentItemResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

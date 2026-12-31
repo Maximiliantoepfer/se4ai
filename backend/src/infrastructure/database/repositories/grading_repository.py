@@ -2,7 +2,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, contains_eager
 
 from ..database import utc_now
-from ..models import Assessment, AssessmentItem, DocumentVersion, EvaluationCatalog, EvaluationCriterion
+from ..models import (
+    Assessment,
+    AssessmentItem,
+    DocumentVersion,
+    EvaluationCatalog,
+    EvaluationCriterion,
+    ReviewReport,
+)
 
 
 class GradingRepository:
@@ -73,3 +80,26 @@ class GradingRepository:
         if version_id is not None:
             query = query.where(Assessment.document_version_id == version_id)
         return self.session.scalar(query.limit(1)) is not None
+
+    def create_report(
+        self,
+        assessment_id: str,
+        sections: list[dict],
+        *,
+        provider: str,
+        model: str,
+        prompt_version: str,
+    ) -> ReviewReport:
+        report = ReviewReport(
+            assessment_id=assessment_id,
+            sections=sections,
+            ai_provider=provider,
+            ai_model=model,
+            prompt_version=prompt_version,
+        )
+        self.session.add(report)
+        self.session.flush()
+        return report
+
+    def get_report(self, assessment_id: str) -> ReviewReport | None:
+        return self.session.get(ReviewReport, assessment_id)

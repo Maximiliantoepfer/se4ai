@@ -12,8 +12,8 @@ from src.infrastructure.database.repositories.document_repository import Documen
 from src.infrastructure.database.repositories.seminar_repository import SeminarRepository
 from src.infrastructure.llm.llm_component import ContextWindowExceeded
 from src.modules.documents.schemas import AnonymizedBlock, SourceAnchorResponse
-from src.modules.grading.grading_component import GradingComponent, GradingUnavailable
-from src.modules.grading.schemas import CriterionRating, CriterionSummary, Finding
+from src.modules.grading.grading_component import GradingComponent, GradingConflict, GradingUnavailable
+from src.modules.grading.schemas import CriterionRating, CriterionSummary, Finding, GeneratedReport
 
 
 @pytest.fixture
@@ -227,4 +227,119 @@ def test_rejects_invalid_or_locked_final_assessment(draft, submitted):
     change["final_points"] = None
     assert client.patch(f"{url}/final", json={"items": [change | {"reviewer_points": 1}]}).status_code == 422
     assert client.patch(f"{url}/final", json={"items": [change]}).json()["final_total_points"] is None
+    assert client.post(f"{url}/finalize").status_code == 409
+
+
+@pytest.fixture
+def assessed(submitted, anonymizer):
+    grading, data, blocks = submitted
+    grading.document_component.anonymizer = anonymizer
+    generate = grading.llm_component.generate_structured
+    generate.side_effect = [
+        CriterionRating(points=6, reasoning="Belegt", block_indices=[2, 0]),
+        CriterionRating(points=None, reasoning="Belege fehlen", block_indices=[]),
+    ]
+    grading.generate_assessment(data["id"])
+    generate.reset_mock(side_effect=True)
+    generate.return_value = GeneratedReport(
+        sections=[
+            {"criterion_index": 1, "text": "Belege fehlen.", "source_indices": []},
+            {"criterion_index": 0, "text": "Gut begründet.", "source_indices": [0]},
+        ]
+    )
+    return grading, data["id"], blocks, generate
+
+
+def test_generate_report(draft, assessed):
+    client, _, data = draft
+    grading, assessment_id, blocks, generate = assessed
+    change = {
+        "criterion_id": data["items"][0]["criterion_id"],
+        "final_points": 7,
+        "final_comment": "Gut, a@test.de",
+    }
+    client.patch(f"/api/v1/assessments/{assessment_id}/final", json={"items": [change]})
+    grading.finalize(assessment_id)
+
+    report = grading.generate_report(assessment_id)
+    first = json.loads(generate.call_args.args[1])["criteria"][0]
+    assert first["final_points"] == 7 and first["final_comment"] == "Gut, <EMAIL_ADDRESS>"
+    assert first["ai_sources"] == [
+        {"source_index": 0, "text": blocks[2].text},
+        {"source_index": 1, "text": blocks[0].text},
+    ]
+    assert str(report.sections[0].criterion_id) == change["criterion_id"]
+    assert report.sections[0].source_anchor_ids == [blocks[2].source_anchor.id]
+    assert report.sections[0].edited_text is None and report.finalized_at is None
+    assert grading.generate_report(assessment_id) == report
+    generate.assert_called_once()
+
+
+def test_corrects_invalid_report_sources(assessed):
+    grading, assessment_id, blocks, generate = assessed
+    grading.finalize(assessment_id)
+    draft = generate.return_value
+    draft.sections[1].source_indices = [2]
+    correction = GeneratedReport(sections=[{"criterion_index": 0, "text": "Neu", "source_indices": [1]}])
+    generate.side_effect = [draft, correction]
+
+    report = grading.generate_report(assessment_id)
+    assert [c["criterion_index"] for c in json.loads(generate.call_args.args[1])["criteria"]] == [0]
+    assert report.sections[0].ai_text == "Gut begründet."
+    assert report.sections[0].source_anchor_ids == [blocks[0].source_anchor.id]
+
+
+def test_rejects_invalid_report(draft, assessed):
+    client, _, _ = draft
+    grading, assessment_id, _, generate = assessed
+    with pytest.raises(GradingConflict):
+        grading.generate_report(assessment_id)
+    generate.assert_not_called()
+
+    grading.finalize(assessment_id)
+    generate.return_value.sections[0].source_indices = [0]
+    generate.return_value.sections[1].source_indices = [-1]
+    url = f"/api/v1/assessments/{assessment_id}/report"
+    assert client.post(f"{url}/generate").status_code == 503
+    assert generate.call_count == 2
+    assert client.get(url).status_code == 404
+
+
+@pytest.fixture
+def report(draft, assessed):
+    client, _, _ = draft
+    grading, assessment_id, _, _ = assessed
+    grading.finalize(assessment_id)
+    url = f"/api/v1/assessments/{assessment_id}/report"
+    response = client.post(f"{url}/generate")
+    assert response.status_code == 200
+    return client, url, response.json()
+
+
+def test_finalize_review_report(report):
+    client, url, original = report
+    first, second = original["sections"]
+    change = {"criterion_id": first["criterion_id"], "edited_text": "Eigene Begründung."}
+    other = {"criterion_id": second["criterion_id"], "edited_text": "Zweiter Abschnitt."}
+    edited = client.patch(url, json={"sections": [change, other]}).json()
+    assert edited["sections"] == [first | change, second | other]
+    other["edited_text"] = None
+    assert client.patch(url, json={"sections": [other]}).status_code == 200
+    result = client.post(f"{url}/finalize").json()
+    assert result["finalized_at"]
+    assert result["sections"] == [first | change, second]
+    assert client.get(url).json() == result
+
+
+def test_rejects_invalid_or_locked_review_report(report):
+    client, url, original = report
+    change = {"criterion_id": original["sections"][0]["criterion_id"], "edited_text": "Überarbeitet"}
+    unknown = {"criterion_id": str(uuid4()), "edited_text": "Unbekannt"}
+    assert client.patch(url, json={"sections": [change, unknown]}).status_code == 422
+    assert client.patch(url, json={"sections": [change, change]}).status_code == 422
+    assert client.patch(url, json={"sections": [change | {"edited_text": " "}]}).status_code == 422
+    assert client.patch(url, json={"sections": [change | {"ai_text": "Neu"}]}).status_code == 422
+    assert client.get(url).json() == original
+    assert client.post(f"{url}/finalize").status_code == 200
+    assert client.patch(url, json={"sections": [change]}).status_code == 409
     assert client.post(f"{url}/finalize").status_code == 409
