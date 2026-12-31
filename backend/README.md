@@ -47,3 +47,4 @@ uv run alembic check
 | [Retrieval](../docs/api/retrieval.md) | `{{documentId}}` und `{{versionId}}` aus dem PDF-Upload |
 | [Kriterienkataloge](../docs/api/evaluation_catalogs.md) | `id` → `{{catalogId}}` |
 | [Eigenbewertung & KI-Abgleich](../docs/api/assessments.md) | `id` → `{{assessmentId}}` · `items[].criterion_id` → `{{criterionId}}` |
+| [Gutachten](../docs/api/review_reports.md) | `assessment_id` → `{{assessmentId}}` · `sections[].criterion_id` → `{{criterionId}}` |

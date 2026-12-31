@@ -113,3 +113,4 @@ POST {{baseUrl}}/assessments/{{assessmentId}}/finalize
 - Ohne Body · `completed` · finale Punkte für alle Kriterien erforderlich
 - `200` · `finalized_at` gesetzt · Bearbeitung gesperrt · Status bleibt `completed`
 - `409` · KI-Bewertung ausstehend, finale Punkte unvollständig oder bereits bestätigt
+- Nach Bestätigung → [Gutachten erstellen](review_reports.md)
